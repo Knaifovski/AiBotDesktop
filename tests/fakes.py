@@ -41,10 +41,13 @@ class ScriptedSource:
         self.stopped = False
         self.start_calls = 0
         self.stop_calls = 0
+        self.fail_start_with: Exception | None = None
 
     async def start(self) -> None:
-        self.started = True
         self.start_calls += 1
+        if self.fail_start_with is not None:
+            raise self.fail_start_with
+        self.started = True
 
     async def stop(self) -> None:
         self.stopped = True
@@ -185,10 +188,12 @@ class Harness:
         stt_fail: Exception | None = None,
         block_player: bool = False,
         source_factory: Callable[[], ScriptedSource] | None = None,
+        source_fail: Exception | None = None,
     ) -> None:
         self.cfg = cfg or make_cfg()
         self.clock = FakeClock()
         self.source = ScriptedSource(self.clock)
+        self.source.fail_start_with = source_fail
         self.wake = FakeWake()
         self.vad = FakeVad()
         self.stt = FakeStt(stt_script or [], fail_with=stt_fail)

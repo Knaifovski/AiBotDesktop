@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.3.1. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.3.2. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 111 автотестов (`uv run pytest`, ~4 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
+- 115 автотестов (`uv run pytest`, ~4 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -161,7 +161,7 @@
 | FR-10.11 | ✅ | `renderBanners` в `app.js`, поля `api_key`/`wake_models_missing`/`echo_mode` в `/api/state` | `test_state_payload_reflects_session` |
 | FR-10.12 | ✅ | `_config_payload` (ключ → `""`), правило «пустой api_key = не менять» в `_put_config` | `test_api_key_is_masked_in_responses_and_kept_when_blank` |
 | FR-10.13 | ✅ | `web/static/*` (без сборки, адаптивная вёрстка), раздача `/static/{app.js,style.css}` | `test_static_files_are_served`, Playwright: мобильная раскладка 420px; вёрстка в браузере Windows — M0 |
-| FR-10.14 | ✅ | `config.HotkeysConfig.listen`, `ui/hotkeys.py`, `Controller._on_ui_event("listen")`, `POST /api/actions {listen}`, кнопка `#btn-listen` в `app.js` | `test_action_listen_push_to_talk` (старт, досрочное завершение, полный цикл без кодового слова, 409 в занятых состояниях), Playwright на живом сервере: «Сказать» → «Слушаю…» → «Готово» → «Ожидание» |
+| FR-10.14 | ✅ | `config.HotkeysConfig.listen` (`<ctrl>+<alt>+<space>`), `ui/hotkeys.py` (`normalize_hotkey`), `Controller._on_ui_event("listen")`, `POST /api/actions {listen}`, кнопка `#btn-listen` в `app.js` | `test_action_listen_push_to_talk` (старт, досрочное завершение, полный цикл без кодового слова, 409 в занятых состояниях), `tests/test_hotkeys.py` (формат pynput и нормализация старых конфигов), Playwright на живом сервере: «Сказать» → «Слушаю…» → «Готово» → «Ожидание» |
 | FR-10.15 | ✅ | `buildOnboardingSteps`/`renderOnboarding` в `app.js`, HTML-карточка `#onboarding`, шпаргалка `#cheat-body` | Playwright: мастер с прогрессом, шаги-кнопки, «Скрыть»/«Показать»; сверка id JS↔HTML |
 | FR-10.16 | ✅ | `style.css` (переменные тем, адаптив), `app.js` (`applyTheme`, `collectForm`/`updateDirty`, `confirmDialog`, `hashchange`, `renderHeroMeta`) | Playwright: тёмная тема, dirty-точка и модалка, hash-навигация (`#commands`, `#sound`), чипы латентности; 0 ошибок в консоли |
 | FR-10.17 | ✅ / 🟡 | `start.bat`, `start.sh` | `start.sh` синтаксис/права; реальный запуск `start.bat` — M0 на Windows |
@@ -187,6 +187,7 @@
 | Веб-панель: перезапуск из UI (`restart_app`) | старый процесс завершился с кодом 0, новый поднялся за ~1.5 с, `/api/state` 200 с тем же токеном |
 | `app.js` / `index.html` | синтаксис JS проверен JavaScriptCore (`new Function`), все id из JS присутствуют в HTML, вкладки и SVG-иконки совпадают |
 | UI v0.3.0 в headless Chromium (Playwright) | 8 вкладок + светлая/тёмная тема + мобильная раскладка 420px — скриншоты просмотрены; ошибок в консоли нет |
+| Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
 | Windows-план установки (v0.3.1) | `uv sync --extra all --extra dev --python-platform x86_64-pc-windows-msvc --dry-run` → exit 0, в плане `nvidia-cublas-cu12 12.9.2.10`, `nvidia-cuda-nvrtc-cu12 12.9.86`, `nvidia-cudnn-cu12 9.29.0.40` (все с `win_amd64`-колёсами); до фикса та же команда падала на `nvidia-cublas-cu12==12.9.3.13` |
 | UI v0.3.0: интерактив на живом сервере | «Сказать» → «Слушаю…» → «Готово» → «Ожидание»; изменение ползунка → точка у вкладки и метка на «Сохранить» → модалка при уходе → отмена → сохранение → метка снята; проба микрофона из UI (реальный 0% → «Тишина…»); «Проверить подключение» с фейковым ключом → 401 DeepSeek в результате; ошибка TOML → тост; `#commands`/`#sound` — открытие нужной вкладки |
 | `tests/test_web.py::test_action_listen_push_to_talk` | push-to-talk без кодового слова: старт, досрочное завершение, полный цикл «привет» → «Привет!», 409 в `PROCESSING`/`MUTED` |
@@ -204,7 +205,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 111 тестов
+uv run pytest                        # 115 тестов
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from fakes import CMD_FRAMES, FRAME, SILENCE, SPEECH, WAKE, Harness, make_cfg
+import pytest
+
+from fakes import CMD_FRAMES, FRAME, SILENCE, SPEECH, WAKE, FakeClock, Harness, ScriptedSource, make_cfg
 
 from voice_assistant.core.state import State
 from voice_assistant.llm import LlmError
@@ -251,6 +253,31 @@ async def test_repeat_wake_word_finishes_recording_early():
         # в STT ушли только кадры речи (без преролла, тишины и кадра с кодовым словом)
         assert h.stt.calls[0].size == 3 * FRAME
         assert h.llm.calls[0][-1]["content"] == "какая погода"
+
+
+async def test_microphone_start_failure_keeps_controller_alive():
+    # если микрофон не открылся (занят/нет устройства), приложение не должно умирать:
+    # панель остаётся живой, ошибка видна в audio_error, UI-события обрабатываются
+    h = Harness(source_fail=RuntimeError("microphone busy"))
+    async with h:
+        await h.settle(30)
+        assert h.controller.audio_error == "microphone busy"
+        assert h.controller.state == State.IDLE
+        assert h.source.started is False
+        h.controller.post_ui_event("toggle_mute")
+        await h.wait_for(lambda: h.controller.state == State.MUTED, msg="ui events processed")
+        h.controller.post_ui_event("toggle_mute")
+        await h.wait_for(lambda: h.controller.state == State.IDLE, msg="unmuted")
+
+
+async def test_restart_audio_failure_sets_audio_error():
+    bad = ScriptedSource(FakeClock())
+    bad.fail_start_with = RuntimeError("no such device")
+    h = Harness(source_factory=lambda: bad)
+    async with h:
+        with pytest.raises(RuntimeError):
+            await h.controller.restart_audio()
+        assert h.controller.audio_error == "no such device"
 
 
 async def test_session_idle_timeout_resets_context():

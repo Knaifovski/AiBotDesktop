@@ -378,6 +378,12 @@ function renderHeroMeta(s) {
 
 function renderBanners(s) {
   const items = [];
+  if (s.audio_error) {
+    items.push({
+      cls: 'error', ic: 'alert', btn: 'Повторить', action: 'restart_audio',
+      html: `Микрофон не открылся: <b>${esc(s.audio_error)}</b>. Выбери другое устройство ввода на вкладке «Звук» и сохрани — или нажми «Повторить».`,
+    });
+  }
   if (!s.api_key.set) {
     items.push({ cls: 'error', ic: 'alert', html: 'API-ключ ИИ-модели не задан — ассистент не сможет отвечать.', btn: 'Указать ключ', tab: 'llm' });
   }
@@ -385,7 +391,7 @@ function renderBanners(s) {
   if (s.wake_engine !== 'none' && missing.length) {
     items.push({
       cls: 'info', ic: 'info', tab: 'commands', btn: 'Подробнее',
-      html: `Модели кодовых слов не найдены: <b>${esc(missing.join(', '))}</b>. Пока можно пользоваться кнопкой «Сказать» или горячей клавишей.`,
+      html: `Модели кодовых слов не найдены: <b>${esc(missing.join(', '))}</b>. Это нормально, пока они не обучены — пользуйся кнопкой «Сказать» или горячей клавишей.`,
     });
   }
   if (s.echo_mode) {
@@ -404,11 +410,21 @@ function renderBanners(s) {
       const b = document.createElement('button');
       b.className = 'btn small';
       b.textContent = it.btn;
-      b.onclick = () => showTab(it.tab);
+      b.onclick = () => { if (it.action) runBannerAction(it.action); else showTab(it.tab); };
       el.appendChild(b);
     }
     box.appendChild(el);
   }
+}
+
+async function runBannerAction(action) {
+  try {
+    await api('/api/actions', { method: 'POST', body: { action } });
+    toast(action === 'restart_audio' ? 'Пробую переоткрыть микрофон…' : 'Готово', 'ok');
+  } catch (e) {
+    toast(e.message || String(e), 'err', 6000);
+  }
+  setTimeout(pollState, 300);
 }
 
 /* ================== быстрая настройка ================== */
@@ -588,7 +604,9 @@ async function pollState() {
       $('hero').dataset.state = 'offline';
       $('hero-orb-icon').setAttribute('href', '#i-alert');
       $('state-label').textContent = st.label;
-      $('state-sub').textContent = st.sub;
+      $('state-sub').textContent = e.network
+        ? 'Ассистент не отвечает: окно с ним закрыто, он перезапускается или упал с ошибкой. Загляни в окно консоли и logs/assistant.log.'
+        : `Ошибка API: ${e.message}`;
     }
   }
 }

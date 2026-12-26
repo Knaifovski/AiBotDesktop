@@ -241,7 +241,7 @@ class HotkeysConfig(_Section):
     toggle_mute: str = "<ctrl>+<alt>+m"  # FR-9.4
     reset_session: str = "<ctrl>+<alt>+n"  # FR-9.5, FR-4.8
     abort: str = "<ctrl>+<alt>+s"  # FR-2.4, отбой
-    listen: str = "<ctrl>+<alt>+space"  # FR-10.14: «Сказать» (push-to-talk, работает без кодового слова)
+    listen: str = "<ctrl>+<alt>+<space>"  # FR-10.14: «Сказать» (push-to-talk); формат pynput: спец. клавиши в <...>
 
 
 class UiConfig(_Section):

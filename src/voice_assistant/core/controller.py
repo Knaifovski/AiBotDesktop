@@ -121,6 +121,8 @@ class Controller:
         self._audio_lock = asyncio.Lock()
         # сводка таймингов последнего ответа (для веб-панели): мс по этапам или None
         self.last_turn: dict[str, int | None] | None = None
+        # ошибка открытия/переоткрытия микрофона (показывается в панели, не роняет приложение)
+        self.audio_error: str | None = None
 
     # --- доступ к состоянию ---
 
@@ -232,8 +234,14 @@ class Controller:
             with contextlib.suppress(Exception):
                 await old.stop()
             new = factory()
-            await new.start()
+            try:
+                await new.start()
+            except Exception as exc:  # noqa: BLE001 - микрофон мог не открыться: панель должна остаться живой
+                self.audio_error = str(exc)
+                self._log.error("Не удалось переоткрыть микрофон: %s", exc)
+                raise
             self._frame_source = new
+            self.audio_error = None
             with contextlib.suppress(Exception):
                 # закрывает текущий поток вывода; следующий звук откроется на новом устройстве
                 self._player.stop()
@@ -252,7 +260,12 @@ class Controller:
     async def resume_capture(self) -> None:
         """Возобновить захват после pause_capture()."""
         async with self._audio_lock:
-            await self._frame_source.start()
+            try:
+                await self._frame_source.start()
+                self.audio_error = None
+            except Exception as exc:  # noqa: BLE001
+                self.audio_error = str(exc)
+                self._log.error("Не удалось возобновить захват микрофона: %s", exc)
 
     async def transcribe(self, audio: np.ndarray) -> str:
         """Распознать фрагмент 16 кГц моно — общая точка для команд, отбоя и пробы микрофона."""
@@ -263,7 +276,16 @@ class Controller:
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
-        await self._frame_source.start()
+        try:
+            await self._frame_source.start()
+            self.audio_error = None
+        except Exception as exc:  # noqa: BLE001 - микрофон не открылся: не роняем приложение, панель должна жить
+            self.audio_error = str(exc)
+            self._log.error(
+                "Не удалось открыть микрофон: %s. Веб-панель остаётся доступной — выбери другое устройство "
+                "ввода на вкладке «Звук» или проверь, не занят ли микрофон другим приложением.",
+                exc,
+            )
         self._log.info("Ассистент запущен, состояние: %s", state_label(self.state))
         try:
             while not self._stop_event.is_set():
@@ -272,7 +294,10 @@ class Controller:
                     break
                 frame = await self._frame_source.get(0.05)
                 if frame is not None:
-                    self._on_frame(np.asarray(frame, dtype=np.float32).reshape(-1))
+                    try:
+                        self._on_frame(np.asarray(frame, dtype=np.float32).reshape(-1))
+                    except Exception:  # noqa: BLE001 - ошибка одного кадра не должна останавливать ассистента
+                        self._log.exception("Ошибка обработки аудиокадра")
                 await asyncio.sleep(0)
         finally:
             await self._shutdown()

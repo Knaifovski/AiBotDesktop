@@ -231,6 +231,7 @@ class WebUI:
             "wake_models_missing": [w["model"] for w in self._wake_models_status(cfg) if not w["exists"]],
             "wake_engine": cfg.wake.engine,
             "audio_devices": {"input": cfg.audio.input_device, "output": cfg.audio.output_device},
+            "audio_error": getattr(c, "audio_error", None),
             "echo_mode": cfg.app.echo_mode,
             "stt_device": getattr(c.stt, "device_used", None),
             "last_turn": getattr(c, "last_turn", None),

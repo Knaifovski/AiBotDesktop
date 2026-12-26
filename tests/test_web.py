@@ -109,7 +109,8 @@ async def test_state_payload_reflects_session(tmp_path):
             assert data["wake_engine"] == "openwakeword"
             assert data["audio_devices"] == {"input": "default", "output": "default"}
             assert data["stt_device"] is None
-            assert data["hotkeys"]["listen"] == "<ctrl>+<alt>+space"
+            assert data["audio_error"] is None
+            assert data["hotkeys"]["listen"] == "<ctrl>+<alt>+<space>"
             assert data["hotkeys"]["enabled"] is False
             assert data["last_turn"] is not None
             assert set(data["last_turn"]) == {"stt_ms", "first_token_ms", "tts_first_audio_ms", "first_audio_ms", "total_ms"}

@@ -133,7 +133,7 @@ enabled = true
 toggle_mute = "<ctrl>+<alt>+m"     # пауза/продолжить прослушивание (FR-9.4)
 reset_session = "<ctrl>+<alt>+n"   # сбросить сессию (FR-9.5)
 abort = "<ctrl>+<alt>+s"           # отбой
-listen = "<ctrl>+<alt>+space"      # «Сказать»: начать запись команды без кодового слова (FR-10.14)
+listen = "<ctrl>+<alt>+<space>"    # «Сказать»: начать запись команды без кодового слова (FR-10.14)
 
 [ui]
 tray = true                        # трей-иконка со статусом (FR-9.6; нужен extra ui; на macOS не поддерживается)
