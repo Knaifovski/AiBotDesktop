@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.3.3. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.3.4. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 122 автотеста (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
+- 128 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -187,6 +187,7 @@
 | Веб-панель: перезапуск из UI (`restart_app`) | старый процесс завершился с кодом 0, новый поднялся за ~1.5 с, `/api/state` 200 с тем же токеном |
 | `app.js` / `index.html` | синтаксис JS проверен JavaScriptCore (`new Function`), все id из JS присутствуют в HTML, вкладки и SVG-иконки совпадают |
 | UI v0.3.0 в headless Chromium (Playwright) | 8 вкладок + светлая/тёмная тема + мобильная раскладка 420px — скриншоты просмотрены; ошибок в консоли нет |
+| Восстановление Silero TTS (v0.3.4) | `tests/test_tts.py` (6 тестов: маркеры «PytorchStreamReader … central directory», кандидаты на удаление — целевой `v4_ru.pt` + `*.partial`, чужая `v3_ru.pt` не тронута; повторная загрузка после удаления; `TtsError` с путём при неудачном повторе; нет повтора на HTTP 503); живой smoke на macOS: `voice-assistant say …` → 1.29 с звука за 3.45 с |
 | Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
 | Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
 | Windows-план установки (v0.3.1) | `uv sync --extra all --extra dev --python-platform x86_64-pc-windows-msvc --dry-run` → exit 0, в плане `nvidia-cublas-cu12 12.9.2.10`, `nvidia-cuda-nvrtc-cu12 12.9.86`, `nvidia-cudnn-cu12 9.29.0.40` (все с `win_amd64`-колёсами); до фикса та же команда падала на `nvidia-cublas-cu12==12.9.3.13` |
@@ -206,7 +207,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 122 теста
+uv run pytest                        # 128 тестов
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

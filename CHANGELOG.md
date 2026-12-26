@@ -2,6 +2,32 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.3.4] — 2026-12-26
+
+Самовосстановление Silero TTS после повреждённого файла весов («PytorchStreamReader failed reading zip archive …
+checkpoint file is corrupted»).
+
+### Fixed
+
+- **Повреждённый файл модели Silero TTS больше не «залипает» навсегда.** silero-models скачивает веса один раз
+  в кэш torch (`<torch.hub.get_dir()>/snakers4_silero-models_master/src/silero/model/v4_ru.pt`) и потом
+  переиспользует файл, даже если загрузка была битой (обрыв, прокси, антивирус). Теперь `SileroTts._load`:
+  распознаёт ошибки повреждённого чекпоинта (`PytorchStreamReader`, `failed reading zip archive`,
+  `central directory`, `checkpoint file is corrupted`, `invalid serialization data`, …), удаляет битые файлы
+  целевой модели и недокачанные `*.partial` из кэша (чужие модели не трогает), пишет предупреждение в лог и
+  **скачивает веса заново один раз**. Если и вторая попытка не удалась — `TtsError` с понятным текстом и путём
+  к файлу для ручного удаления. Ошибки, не похожие на повреждённый чекпоинт (сеть, 404, 503), не приводят к
+  удалению файла и повтору.
+- `_hub_load_silero` вынесена на уровень модуля (тестируется без сети и без torch).
+
+### Added
+
+- `tests/test_tts.py` (6 тестов): маркеры повреждённого чекпоинта, выбор файлов-кандидатов (целевая модель +
+  `*.partial`, чужие модели не трогаются), повторная загрузка после удаления, понятная ошибка при неудачном
+  повторе, отсутствие повтора на несвязанных ошибках, обёртка в `TtsError` из `synthesize`. Итого **128 тестов**.
+- Живой smoke на macOS: `voice-assistant say "Проверка синтеза речи"` после рефакторинга — 1.29 с звука за 3.45 с.
+- Документация: ADR D-033, FAQ в README.
+
 ## [0.3.3] — 2026-12-26
 
 Исправление «Микрофон не открылся: Invalid sample rate [PaErrorCode -9997]» на Windows: аудиоустройства
@@ -272,6 +298,7 @@
 - Linux/Docker/сетевое аудио, AEC, автозапуск — отложены (`docs/deferred.md`).
 - Скорость TTS меняет тон; нормализация сложных чисел неполная.
 
+[0.3.4]: https://example.invalid/voice-assistant/releases/tag/v0.3.4
 [0.3.3]: https://example.invalid/voice-assistant/releases/tag/v0.3.3
 [0.3.2]: https://example.invalid/voice-assistant/releases/tag/v0.3.2
 [0.3.1]: https://example.invalid/voice-assistant/releases/tag/v0.3.1
