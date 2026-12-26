@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.3.2. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.3.3. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 115 автотестов (`uv run pytest`, ~4 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
+- 122 автотеста (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -29,7 +29,7 @@
 
 | ID | Статус | Где | Чем подтверждено |
 |---|---|---|---|
-| FR-1.1 | ✅ / 🟡 Windows | `audio/capture.py` (`SoundDeviceSource`), `core/controller.py` | smoke: микрофон открыт, кадры идут; закрытие при выходе |
+| FR-1.1 | ✅ / 🟡 Windows | `audio/capture.py` (`SoundDeviceSource`: родная частота устройства → `FrameResampler` → кадры 16 кГц/80 мс), `core/controller.py` | smoke на macOS: `Микрофон открыт: устройство #3, 48000 Гц → 16000 Гц (ресемплинг)`; `tests/test_capture.py` (эмуляция Windows-устройства, отвергающего 16 кГц: открытие на 48 кГц, fallback на 44.1 кГц, понятная ошибка); реальный Windows — M0 |
 | FR-1.2 | 🟡 | `wake/openwakeword_engine.py`, `config.py` (`wake.words`) | движок проверен на реальной модели openWakeWord; модели «Нейросаня/Саша/Санек» — M0 |
 | FR-1.3 | ✅ | `wake/openwakeword_engine.py` | ONNX локально; сеть не используется |
 | FR-1.4 | ✅ | `Config.wake.words[].threshold`, `apply_thresholds` | `test_config`, hot-reload порогов |
@@ -187,6 +187,7 @@
 | Веб-панель: перезапуск из UI (`restart_app`) | старый процесс завершился с кодом 0, новый поднялся за ~1.5 с, `/api/state` 200 с тем же токеном |
 | `app.js` / `index.html` | синтаксис JS проверен JavaScriptCore (`new Function`), все id из JS присутствуют в HTML, вкладки и SVG-иконки совпадают |
 | UI v0.3.0 в headless Chromium (Playwright) | 8 вкладок + светлая/тёмная тема + мобильная раскладка 420px — скриншоты просмотрены; ошибок в консоли нет |
+| Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
 | Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
 | Windows-план установки (v0.3.1) | `uv sync --extra all --extra dev --python-platform x86_64-pc-windows-msvc --dry-run` → exit 0, в плане `nvidia-cublas-cu12 12.9.2.10`, `nvidia-cuda-nvrtc-cu12 12.9.86`, `nvidia-cudnn-cu12 9.29.0.40` (все с `win_amd64`-колёсами); до фикса та же команда падала на `nvidia-cublas-cu12==12.9.3.13` |
 | UI v0.3.0: интерактив на живом сервере | «Сказать» → «Слушаю…» → «Готово» → «Ожидание»; изменение ползунка → точка у вкладки и метка на «Сохранить» → модалка при уходе → отмена → сохранение → метка снята; проба микрофона из UI (реальный 0% → «Тишина…»); «Проверить подключение» с фейковым ключом → 401 DeepSeek в результате; ошибка TOML → тост; `#commands`/`#sound` — открытие нужной вкладки |
@@ -205,7 +206,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 115 тестов
+uv run pytest                        # 122 теста
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

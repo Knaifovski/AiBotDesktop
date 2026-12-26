@@ -12,7 +12,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
 # в папке проекта
 uv sync --extra all --extra dev
-uv run pytest          # ожидается: 115 passed
+uv run pytest          # ожидается: 122 passed
 ```
 
 Скопируйте `config.example.toml` → `config.toml`. Задайте ключ DeepSeek **через переменную окружения** или

@@ -93,15 +93,17 @@ class AudioPlayer:
     def _play(self, audio: np.ndarray, sample_rate: int) -> None:
         if audio.size == 0:
             return
-        if sample_rate != OUTPUT_SAMPLE_RATE:
-            audio = resample(audio, sample_rate, OUTPUT_SAMPLE_RATE)
         cfg = self._get_cfg()
-        volume = float(np.clip(cfg.audio.output_volume, 0.0, 2.0))
-        if volume != 1.0:
-            audio = audio * volume
         stream = self._ensure_stream(cfg)
         if stream is None:
             return
+        # поток открывается на родной частоте устройства вывода (не всегда 48 кГц) — ресемплим под неё
+        out_sr = int(getattr(stream, "samplerate", 0) or OUTPUT_SAMPLE_RATE)
+        if sample_rate != out_sr:
+            audio = resample(audio, sample_rate, out_sr)
+        volume = float(np.clip(cfg.audio.output_volume, 0.0, 2.0))
+        if volume != 1.0:
+            audio = audio * volume
         interrupted = False
         for i in range(0, audio.size, _BLOCK):
             if self._stop_evt.is_set():
@@ -120,6 +122,22 @@ class AudioPlayer:
         if interrupted or self._stop_evt.is_set():
             self._close_stream()
 
+    @staticmethod
+    def _output_rates(sd, device: int | None) -> list[int]:
+        """Кандидаты частот вывода: родная частота устройства, затем 48 и 44.1 кГц."""
+        rates: list[int] = []
+        try:
+            info = sd.query_devices(device, "output") if device is not None else sd.query_devices(kind="output")
+            native = int(round(float(info.get("default_samplerate", 0) or 0)))
+            if native > 0:
+                rates.append(native)
+        except Exception:  # noqa: BLE001
+            pass
+        for rate in (OUTPUT_SAMPLE_RATE, 44_100):
+            if rate not in rates:
+                rates.append(rate)
+        return rates
+
     def _ensure_stream(self, cfg: Config):
         with self._stream_lock:
             if self._stream is not None:
@@ -128,19 +146,30 @@ class AudioPlayer:
             import sounddevice as sd  # type: ignore[import-not-found]
 
             device = resolve_device(cfg.audio.output_device, "output")
-            stream = sd.OutputStream(
-                samplerate=OUTPUT_SAMPLE_RATE,
-                channels=1,
-                dtype="float32",
-                blocksize=_BLOCK,
-                device=device,
-            )
-            stream.start()
         except AudioDeviceError as exc:
             self._log.error("Аудиовыход недоступен: %s", exc)
             return None
         except Exception as exc:  # noqa: BLE001
             self._log.error("Не удалось открыть аудиовыход: %s", exc)
+            return None
+        stream = None
+        errors: list[str] = []
+        for sr in self._output_rates(sd, device):
+            try:
+                candidate = sd.OutputStream(
+                    samplerate=sr,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=_BLOCK,
+                    device=device,
+                )
+                candidate.start()
+                stream = candidate
+                break
+            except Exception as exc:  # noqa: BLE001 - частота не подошла, пробуем следующую
+                errors.append(f"{sr} Гц: {exc}")
+        if stream is None:
+            self._log.error("Не удалось открыть аудиовыход: %s", "; ".join(errors))
             return None
         with self._stream_lock:
             self._stream = stream

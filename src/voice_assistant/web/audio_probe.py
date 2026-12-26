@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..audio.devices import SAMPLE_RATE, AudioDeviceError, resolve_device
+from ..audio.devices import SAMPLE_RATE, AudioDeviceError, input_sample_rates, resolve_device
 from ..audio.resample import resample
 
 _BLOCK = 1280  # 80 мс при 16 кГц
@@ -31,14 +31,28 @@ async def probe_microphone(device_spec: str, duration_ms: int = 4000) -> np.ndar
         except RuntimeError:
             pass
 
-    stream = sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocksize=_BLOCK,
-        device=device,
-        callback=_callback,
-    )
+    # устройство открываем на его родной частоте (на Windows 16 кГц часто не поддерживается),
+    # а в 16 кГц для STT переводим уже записанный фрагмент
+    stream = None
+    capture_sr = 0
+    errors: list[str] = []
+    for candidate in input_sample_rates(sd, device):
+        blocksize = max(64, int(round(candidate * 0.08)))
+        try:
+            stream = sd.InputStream(
+                samplerate=candidate,
+                channels=1,
+                dtype="float32",
+                blocksize=blocksize,
+                device=device,
+                callback=_callback,
+            )
+            capture_sr = candidate
+            break
+        except Exception as exc:  # noqa: BLE001 - пробуем следующую частоту
+            errors.append(f"{candidate} Гц: {exc}")
+    if stream is None:
+        raise AudioDeviceError("Не удалось открыть устройство ввода ни на одной частоте. " + "; ".join(errors))
     stream.start()
     frames: list[np.ndarray] = []
     try:
@@ -57,7 +71,10 @@ async def probe_microphone(device_spec: str, duration_ms: int = 4000) -> np.ndar
             stream.close()
         except Exception:  # noqa: BLE001
             pass
-    return np.concatenate(frames).astype(np.float32) if frames else np.zeros(0, dtype=np.float32)
+    audio = np.concatenate(frames).astype(np.float32) if frames else np.zeros(0, dtype=np.float32)
+    if audio.size and capture_sr != SAMPLE_RATE:
+        audio = resample(audio, capture_sr, SAMPLE_RATE)
+    return audio
 
 
 def compute_levels(audio: np.ndarray, chunk_ms: int = 100) -> list[float]:

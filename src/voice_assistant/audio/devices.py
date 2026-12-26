@@ -90,3 +90,23 @@ def resolve_device(spec: str, kind: Literal["input", "output"]) -> int | None:
     if not spec or spec.strip().lower() == "default":
         return None
     return _find(spec, kind)
+
+
+def input_sample_rates(sd: Any, device: int | None) -> list[int]:
+    """Кандидаты частот для захвата: сначала родная частота устройства, затем стандартные.
+
+    На Windows многие микрофоны (WASAPI) не открываются на 16 кГц напрямую — поэтому пробуем
+    родную частоту устройства, а 16 кГц оставляем лишь запасным вариантом.
+    """
+    rates: list[int] = []
+    try:
+        info = sd.query_devices(device, "input") if device is not None else sd.query_devices(kind="input")
+        native = int(round(float(info.get("default_samplerate", 0) or 0)))
+        if native > 0:
+            rates.append(native)
+    except Exception:  # noqa: BLE001 - не смогли узнать частоту — обойдёмся стандартными
+        pass
+    for rate in (48_000, 44_100, 32_000, 16_000):
+        if rate not in rates:
+            rates.append(rate)
+    return rates

@@ -13,6 +13,8 @@ from voice_assistant.config import Config
 
 
 class FakeStream:
+    samplerate = 48_000
+
     def __init__(self, events: list[str]) -> None:
         self.events = events
         self.aborted = False
@@ -94,6 +96,31 @@ async def test_stop_clears_queue():
         # после stop очередь пуста: wait_idle сразу завершён, второй чанк не играл
         assert player._q.unfinished_tasks == 0
         assert len(streams) <= 2
+    finally:
+        player.close()
+
+
+async def test_output_resamples_to_stream_native_rate():
+    # устройство вывода открылось на 44.1 кГц → чанк 16 кГц должен прийти ресемплированным под частоту потока
+    cfg = Config()
+    player = AudioPlayer(lambda: cfg)
+    written: list[np.ndarray] = []
+
+    class RecStream(FakeStream):
+        samplerate = 44_100
+
+        def write(self, block) -> None:  # noqa: ANN001
+            written.append(np.asarray(block).copy())
+
+    stream = RecStream([])
+    player._ensure_stream = lambda _cfg: stream  # type: ignore[method-assign]
+    try:
+        player.enqueue(np.full(1600, 0.4, dtype=np.float32), 16_000)  # 0.1 c при 16 кГц
+        await asyncio.wait_for(player.wait_idle(), 2)
+        got = np.concatenate(written).ravel()
+        assert abs(got.size - 4_410) <= 5  # 0.1 c при 44.1 кГц
+        # края сглаживаются фильтром ресемплера — проверяем середину
+        assert abs(float(got[500:-500].mean()) - 0.4) < 0.01
     finally:
         player.close()
 

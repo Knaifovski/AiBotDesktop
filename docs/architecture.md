@@ -37,8 +37,8 @@
 |---|---|
 | `config.py` | pydantic-схема `Config` (дефолты, ограничения, `extra="forbid"`), `load_config`/`parse_config_toml`/`dump_config_toml`/`save_config_file`, `ConfigError`, `ConfigBox`, `ConfigWatcher` (+`sync_stamp`), `restart_required_changes`/`split_restart_changes`, `load_or_create_token`, `api_key_source` |
 | `audio/devices.py` | список устройств, `resolve_device(spec, kind)` (default / индекс / подстрока имени), константы формата (16 кГц вход, 48 кГц выход, кадр 80 мс) |
-| `audio/capture.py` | `SoundDeviceSource` (InputStream → asyncio.Queue, при переполнении выкидывается старейший кадр), `WavFrameSource` (реплей WAV, собственные покадровые часы) |
-| `audio/player.py` | `AudioPlayer`: очередь чанков, поток-воркер, ресемплинг в 48 кГц, громкость, `stop()` (очистка очереди + `abort()`+`close()` потока), `wait_idle()`, `close()` |
+| `audio/capture.py` | `SoundDeviceSource`: InputStream открывается на родной частоте устройства (кандидаты `input_sample_rates`: native → 48000 → 44100 → 32000 → 16000 — на Windows 16 кГц часто не поддерживается), callback → `_on_block` в цикле → `FrameResampler` (soxr.ResampleStream) → кадры 16 кГц/80 мс в asyncio.Queue (при переполнении выкидывается старейший); `WavFrameSource` (реплей WAV, собственные покадровые часы) |
+| `audio/player.py` | `AudioPlayer`: очередь чанков, поток-воркер, `OutputStream` на родной частоте устройства вывода (кандидаты native → 48000 → 44100) с ресемплингом под неё, громкость, `stop()` (очистка очереди + `abort()`+`close()` потока), `wait_idle()`, `close()` |
 | `audio/beep.py` | `make_beep` (синус с фейдами), `load_sound` (WAV из конфига или синтез) |
 | `audio/resample.py` | `resample` (soxr, запасной — линейная интерполяция), `change_speed` |
 | `audio/wav.py` | чтение/запись WAV 16-бит PCM |

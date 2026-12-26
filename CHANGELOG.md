@@ -2,6 +2,38 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.3.3] — 2026-12-26
+
+Исправление «Микрофон не открылся: Invalid sample rate [PaErrorCode -9997]» на Windows: аудиоустройства
+открываются на своей родной частоте и ресемплируются под конвейер.
+
+### Fixed
+
+- **Захват микрофона (`audio/capture.py`):** `SoundDeviceSource` больше не требует 16 кГц от устройства — на
+  Windows многие микрофоны (WASAPI) так не умеют. Частота выбирается из кандидатов
+  `input_sample_rates`: родная частота устройства → 48 000 → 44 100 → 32 000 → 16 000; блок = 80 мс на
+  выбранной частоте. Блоки ресемплируются потоково (`FrameResampler` на `soxr.ResampleStream`, запасной
+  вариант — блочный `resample`) и нарезаются в кадры 16 кГц/1280 сэмплов; ресемплинг идёт в loop-потоке
+  (`_on_block`), callback только копирует блок. В лог пишется
+  `Микрофон открыт: устройство #N, 48000 Гц → 16000 Гц (ресемплинг)`. Если ни одна частота не подошла —
+  `AudioDeviceError` с перечнем причин по каждой.
+- **Проба микрофона (`web/audio_probe.py`):** открывает устройство так же — на родной частоте, затем
+  ресемплит записанный фрагмент в 16 кГц для STT (раньше падала бы с той же ошибкой).
+- **Вывод звука (`audio/player.py`):** `AudioPlayer` открывает `OutputStream` на родной частоте устройства
+  вывода (native → 48000 → 44100) и ресемплит чанки под частоту потока (`stream.samplerate`) — устройства
+  с 44.1 кГц больше не будут молчать из-за «Invalid sample rate» при ответах.
+- **`audio/devices.py`:** `input_sample_rates(sd, device)`; `audio/resample.py`: `FrameResampler`.
+
+### Added
+
+- `tests/test_capture.py` (6 тестов): эмуляция Windows-микрофона, отвергающего 16 кГц (открытие на 48 кГц →
+  кадры `(1280,) float32`), fallback 96→48→44.1 кГц, понятная ошибка «ни на одной частоте», `FrameResampler`
+  48k→16k и passthrough/flush, `probe_microphone` 48 кГц → 16 кГц; в `test_player.py` —
+  `test_output_resamples_to_stream_native_rate` (поток 44.1 кГц). Итого **122 теста**.
+- Живой smoke на macOS: `Микрофон открыт: устройство #3, 48000 Гц → 16000 Гц (ресемплинг)`,
+  `/api/audio/mic-probe` → 200 (15 уровней за 1.5 с), `audio_error: None`.
+- Документация: ADR D-032, FAQ в README («Invalid sample rate»), `architecture.md`, `implementation.md`.
+
 ## [0.3.2] — 2026-12-26
 
 Исправления по итогам первого запуска на Windows: горячие клавиши, устойчивость панели к ошибкам микрофона,
@@ -240,6 +272,7 @@
 - Linux/Docker/сетевое аудио, AEC, автозапуск — отложены (`docs/deferred.md`).
 - Скорость TTS меняет тон; нормализация сложных чисел неполная.
 
+[0.3.3]: https://example.invalid/voice-assistant/releases/tag/v0.3.3
 [0.3.2]: https://example.invalid/voice-assistant/releases/tag/v0.3.2
 [0.3.1]: https://example.invalid/voice-assistant/releases/tag/v0.3.1
 [0.3.0]: https://example.invalid/voice-assistant/releases/tag/v0.3.0
