@@ -2,6 +2,24 @@
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.3.1] — 2026-12-26
+
+Исправление установки на Windows: `uv sync --extra all --extra dev` больше не падает на CUDA-библиотеках.
+
+### Fixed
+
+- `pyproject.toml` / `uv.lock`: `nvidia-cublas-cu12` ограничен `<12.9.3` (в лок встал `12.9.2.10` с колесом
+  `win_amd64`; у `12.9.3.13` Windows-колеса нет, из-за чего `uv sync --extra all` на Windows падал с
+  «Distribution nvidia-cublas-cu12==12.9.3.13 can't be installed because it doesn't have a source
+  distribution or wheel for the current platform»), `nvidia-cudnn-cu12` ограничен `<9.30` (`9.29.0.40`).
+- Проверено без Windows: `uv sync --extra all --extra dev --python-platform x86_64-pc-windows-msvc --dry-run`
+  проходит (exit 0) и планирует установку `nvidia-cublas-cu12 12.9.2.10`, `nvidia-cuda-nvrtc-cu12 12.9.86`,
+  `nvidia-cudnn-cu12 9.29.0.40` — все с win-колёсами; на macOS `uv sync` и 111 тестов зелёные.
+
+### Changed
+
+- Версия 0.3.0 → 0.3.1; заметка об исправлении в D-030, README, `docs/implementation.md`.
+
 ## [0.3.0] — 2026-12-26
 
 Дружелюбный интерфейс для обычного пользователя: кнопка «Сказать» (push-to-talk), мастер быстрой настройки,
@@ -194,6 +212,7 @@
 - Linux/Docker/сетевое аудио, AEC, автозапуск — отложены (`docs/deferred.md`).
 - Скорость TTS меняет тон; нормализация сложных чисел неполная.
 
+[0.3.1]: https://example.invalid/voice-assistant/releases/tag/v0.3.1
 [0.3.0]: https://example.invalid/voice-assistant/releases/tag/v0.3.0
 [0.2.0]: https://example.invalid/voice-assistant/releases/tag/v0.2.0
 [0.1.0]: https://example.invalid/voice-assistant/releases/tag/v0.1.0

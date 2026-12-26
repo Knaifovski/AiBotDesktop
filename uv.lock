@@ -1155,10 +1155,13 @@ wheels = [
 
 [[package]]
 name = "nvidia-cublas-cu12"
-version = "12.9.3.13"
+version = "12.9.2.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "nvidia-cuda-nvrtc-cu12" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl", hash = "sha256:623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661", size = 553162896, upload-time = "2026-04-08T18:53:10.035Z" },
 ]
 
 [[package]]
@@ -2548,7 +2551,7 @@ wheels = [
 
 [[package]]
 name = "voice-assistant"
-version = "0.3.0"
+version = "0.3.1"
 source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -2615,10 +2618,10 @@ requires-dist = [
     { name = "faster-whisper", marker = "extra == 'stt'", specifier = ">=1.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "numpy", specifier = ">=1.26" },
-    { name = "nvidia-cublas-cu12", marker = "sys_platform == 'win32' and extra == 'all'", specifier = ">=12" },
-    { name = "nvidia-cublas-cu12", marker = "sys_platform == 'win32' and extra == 'cuda'", specifier = ">=12" },
-    { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'all'", specifier = ">=9" },
-    { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'cuda'", specifier = ">=9" },
+    { name = "nvidia-cublas-cu12", marker = "sys_platform == 'win32' and extra == 'all'", specifier = ">=12,<12.9.3" },
+    { name = "nvidia-cublas-cu12", marker = "sys_platform == 'win32' and extra == 'cuda'", specifier = ">=12,<12.9.3" },
+    { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'all'", specifier = ">=9,<9.30" },
+    { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'win32' and extra == 'cuda'", specifier = ">=9,<9.30" },
     { name = "omegaconf", marker = "extra == 'all'", specifier = ">=2.3" },
     { name = "omegaconf", marker = "extra == 'tts'", specifier = ">=2.3" },
     { name = "onnxruntime", marker = "extra == 'all'", specifier = ">=1.17" },

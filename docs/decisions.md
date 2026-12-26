@@ -359,3 +359,10 @@
   не собрались GC). На macOS/Linux функция — no-op.
 - **Последствия.** `uv sync --extra all --extra dev` на Windows ставит всё для GPU-распознавания сразу.
   Проверено на macOS: lock резолвится, функция не падает; реальная загрузка на CUDA — пункт M0.
+- **Исправление v0.3.1.** Сначала `uv lock` выбрал `nvidia-cublas-cu12 12.9.3.13`, а у него на PyPI нет
+  колеса под `win_amd64` (только Linux) — на Windows `uv sync --extra all` падал с «can't be installed because
+  it doesn't have a source distribution or wheel for the current platform». В extras добавлены верхние
+  границы: `nvidia-cublas-cu12>=12,<12.9.3` (→ `12.9.2.10`, есть win-колесо) и `nvidia-cudnn-cu12>=9,<9.30`
+  (→ `9.29.0.40`). Проверка без Windows: `uv sync --extra all --extra dev --python-platform
+  x86_64-pc-windows-msvc --dry-run` проходит без ошибок и показывает установку всех трёх `nvidia-*` с
+  win-колёсами.

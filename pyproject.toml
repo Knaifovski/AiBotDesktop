@@ -1,6 +1,6 @@
 [project]
 name = "voice-assistant"
-version = "0.3.0"
+version = "0.3.1"
 description = "Локальный голосовой ассистент: кодовое слово → команда → DeepSeek → Silero TTS"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,10 +22,12 @@ tts = ["torch>=2.2", "torchaudio>=2.2", "omegaconf>=2.3"]
 vad = ["silero-vad>=5.1", "torch>=2.2", "torchaudio>=2.2"]
 wake = ["openwakeword>=0.6", "onnxruntime>=1.17"]
 ui = ["pystray>=0.19", "Pillow>=10", "pynput>=1.7"]
-# CUDA-библиотеки для STT на GPU: на Windows ставятся как pip-пакеты, код сам добавляет их DLL в PATH
+# CUDA-библиотеки для STT на GPU: на Windows ставятся как pip-пакеты, код сам добавляет их DLL в PATH.
+# Верхние границы важны: nvidia-cublas-cu12 12.9.3.13 и nvidia-cudnn-cu12 9.30+ не имеют колёс под
+# win_amd64 (только Linux) — без них uv sync --extra all падал на Windows.
 cuda = [
-    "nvidia-cublas-cu12>=12; sys_platform == 'win32'",
-    "nvidia-cudnn-cu12>=9; sys_platform == 'win32'",
+    "nvidia-cublas-cu12>=12,<12.9.3; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9,<9.30; sys_platform == 'win32'",
 ]
 all = [
     "faster-whisper>=1.0",
@@ -38,8 +40,8 @@ all = [
     "pystray>=0.19",
     "Pillow>=10",
     "pynput>=1.7",
-    "nvidia-cublas-cu12>=12; sys_platform == 'win32'",
-    "nvidia-cudnn-cu12>=9; sys_platform == 'win32'",
+    "nvidia-cublas-cu12>=12,<12.9.3; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9,<9.30; sys_platform == 'win32'",
 ]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
 
