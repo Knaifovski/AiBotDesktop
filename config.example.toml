@@ -1,0 +1,146 @@
+# Конфигурация голосового ассистента «Нейросаня».
+# Скопируйте в config.toml и правьте под себя. Все параметры необязательны —
+# отсутствующие берутся по умолчанию (см. src/voice_assistant/config.py).
+# Неизвестные ключи запрещены: опечатка будет сразу видна при старте (FR-7.3).
+# Большинство параметров применяется на лету при сохранении файла (FR-7.2);
+# что требует перезапуска — помечено «(перезапуск)».
+
+[app]
+log_level = "INFO"                 # DEBUG | INFO | WARNING | ERROR | CRITICAL
+log_file = "logs/assistant.log"
+log_max_bytes = 5000000
+log_backup_count = 3
+echo_mode = false                  # true — печатать распознанный текст в лог/консоль без LLM (FR-8.3)
+save_audio_debug = false           # true — сохранять записанные команды в debug_audio/*.wav (FR-2.5)
+debug_audio_dir = "debug_audio"
+config_reload = true               # следить за изменениями config.toml (перезапуск)
+config_poll_interval_s = 1.0
+
+[audio]
+input_device = "default"           # "default" | индекс из `voice-assistant list-devices` | подстрока имени (перезапуск)
+output_device = "default"          # то же для вывода (перезапуск); наушники обязательны для v1
+output_volume = 1.0                # 0..2
+
+[audio.beep]                       # звуковые сигналы (FR-1.9, FR-2.8); file = "" → синтезированный блип
+enabled = true
+volume = 0.25
+activation_file = ""
+activation_frequency_hz = 880
+activation_duration_ms = 120
+abort_file = ""
+abort_frequency_hz = 440
+abort_duration_ms = 180
+
+[vad]                              # определение конца записи команды
+engine = "auto"                    # auto | silero | energy (auto: silero, иначе energy)
+threshold = 0.5                    # порог вероятности речи (0..1)
+silence_ms = 700                   # столько тишины после речи → команда закончена (FR-2.2)
+min_speech_ms = 250                # минимальная длительность речи, чтобы считать, что она началась
+max_record_s = 15.0                # максимум записи команды (FR-2.3)
+preroll_discard_ms = 200           # первые мс записи выбрасываются (чтобы блип не попал в команду, FR-1.10)
+no_speech_timeout_ms = 5000        # если после кодового слова нет речи — вернуться в ожидание
+energy_threshold = 0.02            # RMS-порог для engine = "energy"
+
+[wake]                             # детектор кодового слова
+engine = "openwakeword"            # openwakeword | none (перезапуск)
+model_dir = "models/wake"          # папка с ONNX-моделями кодовых слов (перезапуск)
+hit_cooldown_s = 1.2               # антидребезг повторных срабатываний одного слова
+abort_check_window_ms = 1000       # сколько слушать после кодового слова для проверки отбоя
+
+[[wake.words]]                     # по модели и порогу на каждое слово (FR-1.2–1.4)
+phrase = "Нейросаня"               # основное
+model = "neyrosanya.onnx"          # файл в wake.model_dir (перезапуск при смене)
+threshold = 0.5
+primary = true
+
+[[wake.words]]
+phrase = "Саша"                    # вторичное: выше порог, чтобы реже срабатывало
+model = "sasha.onnx"
+threshold = 0.8
+
+[[wake.words]]
+phrase = "Санек"
+model = "sanek.onnx"
+threshold = 0.8
+
+[stt]                              # локальное распознавание речи (faster-whisper) — перезапуск для смены
+model = "large-v3-turbo"           # large-v3-turbo | medium | small | ... (FR-3.3)
+device = "auto"                    # auto | cuda | cpu (FR-3.5, FR-3.6: auto → cuda, при ошибке cpu)
+compute_type = "auto"              # auto → float16 на cuda, int8 на cpu
+language = "ru"                    # только русский (FR-3.2)
+beam_size = 5
+initial_prompt = ""                # можно указать "Нейросаня." — подсказка декодеру
+cpu_fallback = true
+
+[llm]                              # DeepSeek или любой OpenAI-совместимый endpoint (FR-4)
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"   # откуда взять ключ, если api_key пуст (FR-4.2)
+api_key = ""                       # лучше не хранить здесь: используйте переменную окружения
+model = "deepseek-chat"            # FR-4.3
+temperature = 0.8
+max_tokens = 400                   # FR-4.11
+timeout_s = 30.0                   # FR-4.9
+connect_timeout_s = 5.0
+max_retries = 2                    # повторы при 429/5xx/таймауте
+system_prompt = """
+Ты — голосовой ассистент по имени Нейросаня. Ты живёшь на компьютере пользователя и отвечаешь вслух.
+Стиль: живой, с юмором, можно с матом, но по делу — пользователь должен понять ответ с первого раза.
+Правила:
+- Отвечай коротко: 1–3 предложения, если не просят подробнее.
+- Без markdown, списков, ссылок, эмодзи и скобок — твой ответ читает синтезатор речи.
+- Пиши числа словами, если так понятнее на слух.
+- Не называй себя «Нейросаня» в ответе и не переспрашивай, если вопрос понятен.
+"""
+
+[session]
+idle_timeout_min = 20             # таймаут бездействия, после которого новая сессия (FR-4.7)
+max_turns = 16                     # сколько последних сообщений (user+assistant) держать в контексте
+max_chars = 12000                  # бюджет контекста в символах
+persist_history = true             # писать историю сессий в JSONL (FR-4.12)
+history_dir = "sessions"
+restore_last_session = false       # восстанавливать последнюю сессию при старте
+
+[tts]                              # локальный синтез речи (Silero)
+engine = "silero"
+model = "v4_ru"                    # (перезапуск)
+speaker = "xenia"                  # aidar | baya | kseniya | xenia | eugene (FR-5.2)
+sample_rate = 48000                # (перезапуск)
+speed = 1.0                        # 0.5..2.0; реализовано ресемплингом, меняет тон (FR-5.3)
+min_chunk_chars = 40               # минимальная длина сегмента перед озвучкой
+max_chunk_chars = 240              # максимум символов в одном сегменте (FR-5.4)
+put_accent = true
+put_yo = true
+
+[commands]                         # распознавание служебных команд (fuzzy-матчинг)
+abort = ["Нейросаня стоп", "Нейросаня отбой", "Нейросаня стой", "Нейросаня тихо", "Нейросаня хватит", "Саня стой", "Саня стоп", "Саша стоп", "Саша стой", "Санек стоп", "Санек стой"]
+stop_words = ["стоп", "хватит", "замолчи", "тихо"]
+allow_bare_stop = false            # «стоп» без кодового слова; только в наушниках (эхо исключено)
+new_session = ["новый разговор", "новый диалог", "начни новый разговор", "сброс контекста", "сбрось контекст", "забудь всё"]
+fuzzy_threshold = 0.8
+
+[errors]                           # что ассистент говорит вслух при ошибках
+auth = "Неверный ключ доступа к языковой модели. Проверь настройки."
+rate_limit = "Слишком много запросов к языковой модели. Попробуй чуть позже."
+network = "Не получилось связаться с языковой моделью. Проверь интернет."
+llm = "Языковая модель ответила ошибкой. Попробуй ещё раз."
+stt = "Не смог распознать команду."
+tts = "Не получилось озвучить ответ."
+empty = "Я тебя не расслышал."
+new_session = "Начинаем новый разговор."
+
+[hotkeys]                          # глобальные горячие клавиши (нужен extra ui) — перезапуск
+enabled = true
+toggle_mute = "<ctrl>+<alt>+m"     # пауза/продолжить прослушивание (FR-9.4)
+reset_session = "<ctrl>+<alt>+n"   # сбросить сессию (FR-9.5)
+abort = "<ctrl>+<alt>+s"           # отбой
+listen = "<ctrl>+<alt>+space"      # «Сказать»: начать запись команды без кодового слова (FR-10.14)
+
+[ui]
+tray = true                        # трей-иконка со статусом (FR-9.6; нужен extra ui; на macOS не поддерживается)
+
+[web]                              # локальная веб-панель управления (FR-10) — перезапуск для смены секции
+enabled = true                     # false — не запускать панель (то же самое делает флаг run --no-web)
+host = "127.0.0.1"                 # "0.0.0.0" — доступ из локальной сети (понадобится ссылка с токеном)
+port = 8765
+open_browser = true                # открывать панель в браузере при старте
+token_file = "logs/web_token.txt"  # постоянный токен доступа; файл создаётся автоматически

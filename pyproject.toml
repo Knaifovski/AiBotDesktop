@@ -1,0 +1,60 @@
+[project]
+name = "voice-assistant"
+version = "0.3.0"
+description = "Локальный голосовой ассистент: кодовое слово → команда → DeepSeek → Silero TTS"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "pydantic>=2.7",
+    "openai>=1.40",
+    "sounddevice>=0.4.6",
+    "soxr>=0.4",
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+    "tomli-w>=1.0",
+]
+
+[project.optional-dependencies]
+# Тяжёлые локальные движки вынесены в extras, чтобы ядро и тесты ставились быстро.
+stt = ["faster-whisper>=1.0"]
+tts = ["torch>=2.2", "torchaudio>=2.2", "omegaconf>=2.3"]
+vad = ["silero-vad>=5.1", "torch>=2.2", "torchaudio>=2.2"]
+wake = ["openwakeword>=0.6", "onnxruntime>=1.17"]
+ui = ["pystray>=0.19", "Pillow>=10", "pynput>=1.7"]
+# CUDA-библиотеки для STT на GPU: на Windows ставятся как pip-пакеты, код сам добавляет их DLL в PATH
+cuda = [
+    "nvidia-cublas-cu12>=12; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9; sys_platform == 'win32'",
+]
+all = [
+    "faster-whisper>=1.0",
+    "torch>=2.2",
+    "torchaudio>=2.2",
+    "omegaconf>=2.3",
+    "silero-vad>=5.1",
+    "openwakeword>=0.6",
+    "onnxruntime>=1.17",
+    "pystray>=0.19",
+    "Pillow>=10",
+    "pynput>=1.7",
+    "nvidia-cublas-cu12>=12; sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9; sys_platform == 'win32'",
+]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "httpx>=0.27"]
+
+[project.scripts]
+voice-assistant = "voice_assistant.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voice_assistant"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-q"

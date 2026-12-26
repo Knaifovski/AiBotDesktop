@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Нейросаня — панель управления</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<!-- Иконки (inline SVG, без внешних запросов) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5-12-7.5z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 3v18"/><path d="M16 7v10"/><path d="M20 10v4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.9 19.1 1.4-1.4"/><path d="m17.7 6.3 1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2-9.5L23 10"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-4-1L3 20l1.5-4.5a8.4 8.4 0 0 1-1-4A8.5 8.5 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-orb" id="brand-orb" data-state="idle"><span class="orb-core"></span></div>
+      <div class="brand-text">
+        <div class="brand-name">Нейросаня</div>
+        <div class="brand-sub" id="brand-status">подключение…</div>
+      </div>
+      <button class="icon-btn theme-btn" id="theme-toggle" title="Переключить тему" aria-label="Переключить тему">
+        <svg class="icon"><use id="theme-icon" href="#i-moon"/></svg>
+      </button>
+    </div>
+    <nav id="nav">
+      <button class="nav-btn active" data-tab="dashboard"><svg class="icon"><use href="#i-home"/></svg><span>Главная</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="sound"><svg class="icon"><use href="#i-speaker"/></svg><span>Звук</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="voice"><svg class="icon"><use href="#i-wave"/></svg><span>Голос</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="llm"><svg class="icon"><use href="#i-sparkles"/></svg><span>ИИ-модель</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="commands"><svg class="icon"><use href="#i-chat"/></svg><span>Команды</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="settings"><svg class="icon"><use href="#i-sliders"/></svg><span>Настройки</span><i class="nav-dot" hidden></i></button>
+      <button class="nav-btn" data-tab="logs"><svg class="icon"><use href="#i-logs"/></svg><span>Логи</span></button>
+      <button class="nav-btn" data-tab="advanced"><svg class="icon"><use href="#i-code"/></svg><span>Для продвинутых</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="conn-status" class="conn ok">● на связи</div>
+      <div class="muted small" id="version-line"></div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <div id="banners"></div>
+
+    <!-- ================= ГЛАВНАЯ ================= -->
+    <section class="tab active" id="tab-dashboard">
+      <div class="hero" id="hero" data-state="idle">
+        <div class="hero-top">
+          <div class="orb" id="hero-orb">
+            <span class="orb-ring"></span>
+            <span class="orb-ring r2"></span>
+            <span class="orb-core"><svg class="icon"><use id="hero-orb-icon" href="#i-mic"/></svg></span>
+          </div>
+          <div class="hero-text">
+            <div class="hero-label" id="state-label">Подключение…</div>
+            <div class="hero-sub" id="state-sub">Загружаю состояние ассистента</div>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <button class="btn primary big" id="btn-listen"><svg class="icon"><use id="btn-listen-icon" href="#i-mic"/></svg><span id="btn-listen-text">Сказать</span></button>
+          <button class="btn big" id="btn-mute"><svg class="icon"><use id="btn-mute-icon" href="#i-pause"/></svg><span id="btn-mute-text">Пауза</span></button>
+          <button class="btn danger big" id="btn-abort"><svg class="icon"><use href="#i-stop"/></svg><span>Отбой</span></button>
+          <button class="btn big" id="btn-new-session"><svg class="icon"><use href="#i-sparkles"/></svg><span>Новый разговор</span></button>
+        </div>
+        <div class="hero-meta" id="hero-meta"></div>
+      </div>
+
+      <div class="card onboarding" id="onboarding" hidden>
+        <div class="card-head">
+          <h2><svg class="icon"><use href="#i-sparkles"/></svg> Быстрая настройка</h2>
+          <div class="row tight">
+            <span class="muted small" id="onboarding-progress"></span>
+            <button class="btn ghost small" id="btn-onboarding-hide">Скрыть</button>
+          </div>
+        </div>
+        <div class="progress"><div class="progress-bar" id="onboarding-bar"></div></div>
+        <div class="steps" id="onboarding-steps"></div>
+      </div>
+
+      <div class="dash-grid">
+        <div class="card chat-card">
+          <div class="card-head">
+            <h2><svg class="icon"><use href="#i-chat"/></svg> Диалог</h2>
+            <span class="muted small" id="session-info"></span>
+          </div>
+          <div id="chat" class="chat">
+            <div class="empty">
+              <div class="empty-orb"><svg class="icon"><use href="#i-chat"/></svg></div>
+              <div class="empty-title">Пока тихо</div>
+              <div class="empty-sub">Скажи «Нейросаня» и задай вопрос — или нажми «Сказать». Переписка появится здесь.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card cheat-card">
+          <div class="card-head">
+            <h2><svg class="icon"><use href="#i-help"/></svg> Как пользоваться</h2>
+            <button class="btn ghost small" id="btn-cheat-toggle">Свернуть</button>
+          </div>
+          <div id="cheat-body">
+            <ol class="cheat-steps">
+              <li>Скажи <b>«Нейросаня»</b> и задай вопрос — или нажми кнопку <b>«Сказать»</b>.</li>
+              <li>Дождись ответа голосом. Ассистент помнит разговор 20 минут.</li>
+              <li>Чтобы перебить — скажи <b>«Нейросаня стоп»</b> или нажми <b>«Отбой»</b>.</li>
+              <li>Сбросить контекст — скажи <b>«Нейросаня, новый разговор»</b> или нажми кнопку <b>«Новый разговор»</b>.</li>
+            </ol>
+            <div class="cheat-title">Голосовые команды</div>
+            <ul class="cheat-list">
+              <li><code>Нейросаня стоп</code><span>прервать ответ</span></li>
+              <li><code>Саня стой</code><span>тоже отбой</span></li>
+              <li><code>Нейросаня, новый разговор</code><span>начать заново</span></li>
+              <li><code>Нейросаня, стоп</code><span>отменить запись команды</span></li>
+            </ul>
+            <div class="cheat-title">Горячие клавиши</div>
+            <div id="cheat-hotkeys" class="cheat-hotkeys"></div>
+            <button class="btn ghost small" id="btn-show-onboarding" hidden>Показать мастер настройки</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ЗВУК ================= -->
+    <section class="tab" id="tab-sound">
+      <div class="card">
+        <div class="card-head">
+          <h2><svg class="icon"><use href="#i-mic"/></svg> Микрофон</h2>
+          <button class="btn ghost small" id="btn-refresh-devices"><svg class="icon"><use href="#i-refresh"/></svg> Обновить список</button>
+        </div>
+        <label class="field">
+          <span>Устройство ввода</span>
+          <select id="input-device"></select>
+        </label>
+        <p class="hint">Лучше выбрать отдельный микрофон (например, с веб-камеры), не занятый другими приложениями.</p>
+        <div class="row">
+          <button class="btn primary save-btn" id="btn-save-input">Сохранить микрофон</button>
+          <button class="btn" id="btn-probe"><svg class="icon"><use href="#i-wave"/></svg> Проверить микрофон</button>
+        </div>
+        <div class="probe" id="probe-box" hidden>
+          <div class="probe-status" id="probe-status"></div>
+          <div class="levels" id="probe-levels"></div>
+          <div class="probe-result" id="probe-result"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-speaker"/></svg> Динамики и наушники</h2></div>
+        <label class="field">
+          <span>Устройство вывода</span>
+          <select id="output-device"></select>
+        </label>
+        <p class="hint">Для v1 нужны наушники: ассистент слушает команды прерывания, пока говорит, и не должен слышать сам себя.</p>
+        <label class="field">
+          <span>Громкость ответов: <b id="output-volume-val">1.00</b></span>
+          <input type="range" id="output-volume" min="0" max="2" step="0.05">
+        </label>
+        <div class="row">
+          <button class="btn primary save-btn" id="btn-save-output">Сохранить</button>
+          <button class="btn" id="btn-output-test"><svg class="icon"><use href="#i-play"/></svg> Проверить звук</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-wave"/></svg> Звуковые сигналы</h2></div>
+        <label class="switch-row"><input type="checkbox" id="beep-enabled"><span class="switch"></span><span>Короткий сигнал при активации и отбое</span></label>
+        <label class="field">
+          <span>Громкость сигналов: <b id="beep-volume-val">0.25</b></span>
+          <input type="range" id="beep-volume" min="0" max="1" step="0.05">
+        </label>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-beep">Сохранить</button></div>
+      </div>
+
+      <details class="adv">
+        <summary>Для продвинутых: когда заканчивать запись команды (VAD)</summary>
+        <div class="adv-body">
+          <div class="grid2">
+            <label class="field">
+              <span>Тишина в конце команды, мс</span>
+              <input type="number" id="vad-silence" min="100" max="10000" step="50">
+            </label>
+            <label class="field">
+              <span>Максимальная длительность команды, с</span>
+              <input type="number" id="vad-max-record" min="1" max="120" step="1">
+            </label>
+            <label class="field">
+              <span>Чувствительность к речи (0..1)</span>
+              <input type="number" id="vad-threshold" min="0" max="1" step="0.05">
+            </label>
+            <label class="field">
+              <span>Ждать речь после слова, мс</span>
+              <input type="number" id="vad-no-speech" min="500" max="60000" step="500">
+            </label>
+          </div>
+          <div class="row"><button class="btn primary save-btn" id="btn-save-vad">Сохранить параметры записи</button></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ================= ГОЛОС ================= -->
+    <section class="tab" id="tab-voice">
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-wave"/></svg> Голос ассистента</h2></div>
+        <div class="grid2">
+          <label class="field">
+            <span>Голос (Silero TTS)</span>
+            <select id="tts-speaker">
+              <option value="xenia">xenia — женский</option>
+              <option value="kseniya">kseniya — женский</option>
+              <option value="baya">baya — женский</option>
+              <option value="aidar">aidar — мужской</option>
+              <option value="eugene">eugene — мужской</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Скорость речи: <b id="tts-speed-val">1.00</b></span>
+            <input type="range" id="tts-speed" min="0.6" max="1.6" step="0.05">
+          </label>
+        </div>
+        <p class="hint">Скорость меняется ресемплингом, поэтому сильно уводить её от 1.0 не стоит — меняется тембр. Пример фразы: «Привет! Я Нейросаня. Так звучит мой голос.»</p>
+        <div class="row">
+          <button class="btn primary save-btn" id="btn-save-tts">Сохранить</button>
+          <button class="btn" id="btn-tts-test"><svg class="icon"><use href="#i-play"/></svg> Прослушать пример</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ИИ-МОДЕЛЬ ================= -->
+    <section class="tab" id="tab-llm">
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-sparkles"/></svg> ИИ-модель (LLM)</h2></div>
+        <label class="field">
+          <span>API-ключ <span class="muted small" id="api-key-status"></span></span>
+          <input type="password" id="llm-api-key" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="hint">Ключ можно получить на platform.deepseek.com. Пустое поле — оставить как есть; ключ хранится в локальном config.toml (файл в .gitignore) и в панели больше не показывается.</p>
+        <div class="grid2">
+          <label class="field">
+            <span>Модель</span>
+            <input type="text" id="llm-model" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Адрес API (OpenAI-совместимый)</span>
+            <input type="text" id="llm-base-url" spellcheck="false">
+          </label>
+        </div>
+        <label class="field">
+          <span>Характер и стиль ответов (системный промпт)</span>
+          <textarea id="llm-system-prompt" rows="8"></textarea>
+        </label>
+        <details class="adv">
+          <summary>Для продвинутых: длина ответа, температура, таймаут</summary>
+          <div class="adv-body grid3">
+            <label class="field">
+              <span>Максимум токенов ответа</span>
+              <input type="number" id="llm-max-tokens" min="16" max="8192" step="16">
+            </label>
+            <label class="field">
+              <span>Температура (креативность)</span>
+              <input type="number" id="llm-temperature" min="0" max="2" step="0.1">
+            </label>
+            <label class="field">
+              <span>Таймаут запроса, с</span>
+              <input type="number" id="llm-timeout" min="5" max="300" step="5">
+            </label>
+          </div>
+        </details>
+        <div class="row">
+          <button class="btn primary save-btn" id="btn-save-llm">Сохранить</button>
+          <button class="btn" id="btn-llm-test"><svg class="icon"><use href="#i-sparkles"/></svg> Проверить подключение</button>
+        </div>
+        <div class="test-result" id="llm-test-result"></div>
+      </div>
+    </section>
+
+    <!-- ================= КОМАНДЫ ================= -->
+    <section class="tab" id="tab-commands">
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-mic"/></svg> Кодовые слова</h2></div>
+        <div id="wake-words" class="wake-words"></div>
+        <p class="hint">Чем выше порог — тем реже слово срабатывает случайно и тем громче его нужно сказать. Обычно 0.5 для основного слова и 0.8–0.9 для вторичных. Пороги применяются сразу.</p>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-words">Сохранить кодовые слова</button></div>
+        <details class="adv">
+          <summary>Для продвинутых: движок и папка с моделями (после перезапуска)</summary>
+          <div class="adv-body grid2">
+            <label class="field">
+              <span>Движок распознавания</span>
+              <select id="wake-engine">
+                <option value="openwakeword">openwakeword</option>
+                <option value="none">выключен (только кнопка «Сказать» и хоткеи)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Папка с моделями</span>
+              <input type="text" id="wake-model-dir" spellcheck="false">
+            </label>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-stop"/></svg> Отбой и прерывание</h2></div>
+        <label class="field">
+          <span>Фразы отбоя (по одной в строке)</span>
+          <textarea id="abort-phrases" rows="6" spellcheck="false"></textarea>
+        </label>
+        <label class="field">
+          <span>Короткие стоп-слова после кодового слова (по одному в строке)</span>
+          <textarea id="stop-words" rows="4" spellcheck="false"></textarea>
+        </label>
+        <label class="switch-row"><input type="checkbox" id="allow-bare-stop"><span class="switch"></span><span>Разрешить «стоп» без кодового слова <span class="muted small">(только в наушниках)</span></span></label>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-abort">Сохранить команды отбоя</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-refresh"/></svg> Новый разговор</h2></div>
+        <label class="field">
+          <span>Фразы для сброса контекста (по одной в строке)</span>
+          <textarea id="new-session-phrases" rows="4" spellcheck="false"></textarea>
+        </label>
+        <details class="adv">
+          <summary>Для продвинутых: точность распознавания команд</summary>
+          <div class="adv-body">
+            <label class="field">
+              <span>Порог схожести фраз (0.5–1.0)</span>
+              <input type="number" id="fuzzy-threshold" min="0.5" max="1" step="0.05">
+            </label>
+          </div>
+        </details>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-session-cmds">Сохранить</button></div>
+      </div>
+    </section>
+
+    <!-- ================= НАСТРОЙКИ ================= -->
+    <section class="tab" id="tab-settings">
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-chat"/></svg> Помнить разговор</h2></div>
+        <label class="field">
+          <span>Сколько минут помнить разговор, пока ты молчишь</span>
+          <input type="number" id="session-idle-timeout" min="0.5" max="1440" step="0.5">
+        </label>
+        <p class="hint">Если не задавать вопросов дольше этого времени, следующая команда начнёт новый разговор.</p>
+        <label class="switch-row"><input type="checkbox" id="session-persist"><span class="switch"></span><span>Сохранять историю разговоров в файлы (sessions/*.jsonl)</span></label>
+        <details class="adv">
+          <summary>Для продвинутых: лимиты контекста и восстановление</summary>
+          <div class="adv-body">
+            <div class="grid2">
+              <label class="field">
+                <span>Сообщений в контексте (последних)</span>
+                <input type="number" id="session-max-turns" min="2" max="200" step="2">
+              </label>
+              <label class="field">
+                <span>Лимит контекста, символов</span>
+                <input type="number" id="session-max-chars" min="500" max="200000" step="500">
+              </label>
+            </div>
+            <label class="switch-row"><input type="checkbox" id="session-restore"><span class="switch"></span><span>Восстанавливать последний разговор при запуске</span></label>
+          </div>
+        </details>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-session">Сохранить</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-sliders"/></svg> Приложение</h2></div>
+        <label class="switch-row"><input type="checkbox" id="app-echo"><span class="switch"></span><span>Режим «эхо»: только распознавать текст, без ответа ИИ</span></label>
+        <label class="switch-row"><input type="checkbox" id="app-save-audio"><span class="switch"></span><span>Сохранять записанные команды в debug_audio/*.wav (для отладки)</span></label>
+        <label class="field">
+          <span>Подробность логов</span>
+          <select id="app-log-level">
+            <option value="DEBUG">DEBUG</option>
+            <option value="INFO">INFO</option>
+            <option value="WARNING">WARNING</option>
+            <option value="ERROR">ERROR</option>
+          </select>
+        </label>
+        <div class="row"><button class="btn primary save-btn" id="btn-save-app">Сохранить</button></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-refresh"/></svg> Перезапуск</h2></div>
+        <p class="hint">Модель распознавания речи, движок кодовых слов, горячие клавиши, трей и настройки веб-панели применяются после перезапуска ассистента.</p>
+        <div class="row"><button class="btn danger" id="btn-restart-app"><svg class="icon"><use href="#i-refresh"/></svg> Перезапустить ассистента</button></div>
+      </div>
+    </section>
+
+    <!-- ================= ЛОГИ ================= -->
+    <section class="tab" id="tab-logs">
+      <div class="card">
+        <div class="card-head">
+          <h2><svg class="icon"><use href="#i-logs"/></svg> Логи</h2>
+          <div class="row tight">
+            <select id="log-tail" class="compact">
+              <option value="200">200 строк</option>
+              <option value="500">500 строк</option>
+              <option value="1000">1000 строк</option>
+            </select>
+            <label class="switch-row inline"><input type="checkbox" id="log-auto" checked><span class="switch"></span><span>авто</span></label>
+            <button class="btn small" id="btn-logs-refresh"><svg class="icon"><use href="#i-refresh"/></svg></button>
+            <button class="btn small" id="btn-logs-copy"><svg class="icon"><use href="#i-copy"/></svg> Копировать</button>
+          </div>
+        </div>
+        <div class="muted small" id="log-file"></div>
+        <pre id="log-view" class="log-view">Загрузка…</pre>
+      </div>
+    </section>
+
+    <!-- ================= ДЛЯ ПРОДВИНУТЫХ (TOML) ================= -->
+    <section class="tab" id="tab-advanced">
+      <div class="card">
+        <div class="card-head"><h2><svg class="icon"><use href="#i-code"/></svg> config.toml целиком</h2></div>
+        <p class="hint">Полный редактор конфигурации для тех, кто хочет всё сразу. Файл проверяется перед сохранением; комментарии, которые вы напишете здесь, сохранятся как есть.</p>
+        <textarea id="toml-text" class="toml-editor" rows="26" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn primary" id="btn-save-toml">Сохранить TOML</button>
+          <button class="btn" id="btn-reload-toml"><svg class="icon"><use href="#i-refresh"/></svg> Перечитать файл</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- тосты, модальное окно подтверждения, оверлей перезапуска -->
+<div class="toasts" id="toasts"></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-box" role="dialog" aria-modal="true">
+    <div class="modal-title" id="modal-title"></div>
+    <div class="modal-text" id="modal-text"></div>
+    <div class="modal-actions">
+      <button class="btn" id="modal-cancel">Отмена</button>
+      <button class="btn primary" id="modal-ok">ОК</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="overlay-box"><div class="spinner"></div><div id="overlay-text">Перезапускаю ассистента…</div></div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
