@@ -58,7 +58,7 @@ _TOKEN_MAX_AGE = 365 * 24 * 3600
 _TEST_PHRASE = "Привет! Я Саша. Проверка связи."
 _TTS_TEST_PHRASE = "Привет! Я Саша. Так звучит мой голос."
 _LLM_TEST_PROMPT = "Ответь одним коротким предложением: ты на связи?"
-_BUSY_STATES = (State.LISTENING, State.PROCESSING, State.SPEAKING)
+_BUSY_STATES = (State.LISTENING, State.FOLLOW_UP, State.PROCESSING, State.SPEAKING)
 
 _UNAUTHORIZED_HTML = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -238,6 +238,7 @@ class WebUI:
             "audio_devices": {"input": cfg.audio.input_device, "output": cfg.audio.output_device},
             "audio_error": getattr(c, "audio_error", None),
             "last_wake": getattr(c, "last_wake", None),
+            "follow_up_ms": getattr(c, "follow_up_ms", None),
             "echo_mode": cfg.app.echo_mode,
             "stt_device": getattr(c.stt, "device_used", None),
             "last_turn": getattr(c, "last_turn", None),
@@ -406,7 +407,7 @@ class WebUI:
         c = self.controller
         busy_msg = "Ассистент сейчас занят — дождись окончания ответа"
         if action == "toggle_mute":
-            if c.state not in (State.IDLE, State.MUTED):
+            if c.state not in (State.IDLE, State.MUTED, State.FOLLOW_UP):
                 raise _ApiError(409, {"ok": False, "error": "busy", "message": "Пауза доступна только в ожидании"})
             c.post_ui_event("toggle_mute")
         elif action == "abort":
@@ -415,11 +416,11 @@ class WebUI:
             # FR-10.14: push-to-talk — начать запись команды (или завершить текущую досрочно)
             if c.state == State.MUTED:
                 raise _ApiError(409, {"ok": False, "error": "muted", "message": "Прослушивание на паузе — сначала нажмите «Продолжить»"})
-            if c.state not in (State.IDLE, State.LISTENING):
+            if c.state not in (State.IDLE, State.LISTENING, State.FOLLOW_UP):
                 raise _ApiError(409, {"ok": False, "error": "busy", "message": busy_msg})
             c.post_ui_event("listen")
         elif action == "new_session":
-            if c.state not in (State.IDLE, State.MUTED):
+            if c.state not in (State.IDLE, State.MUTED, State.FOLLOW_UP):
                 raise _ApiError(409, {"ok": False, "error": "busy", "message": busy_msg})
             c.post_ui_event("reset_session")
         elif action == "restart_audio":
@@ -496,7 +497,7 @@ class WebUI:
     async def _post_output_test(self, request: Request) -> Response:
         body = await self._json_body(request, optional=True)
         c = self.controller
-        if c.state in (State.PROCESSING, State.SPEAKING):
+        if c.state in _BUSY_STATES:
             raise _ApiError(409, {"ok": False, "error": "busy", "message": "Ассистент сейчас занят — дождись окончания ответа"})
         device_spec = str(body.get("device") or "default")
         try:
@@ -525,7 +526,7 @@ class WebUI:
     async def _post_tts_test(self, request: Request) -> Response:
         body = await self._json_body(request, optional=True)
         c = self.controller
-        if c.state in (State.PROCESSING, State.SPEAKING):
+        if c.state in _BUSY_STATES:
             raise _ApiError(409, {"ok": False, "error": "busy", "message": "Ассистент сейчас занят — дождись окончания ответа"})
         text = str(body.get("text") or _TTS_TEST_PHRASE).strip() or _TTS_TEST_PHRASE
         try:

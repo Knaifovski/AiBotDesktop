@@ -134,6 +134,7 @@
 
 [data-state="idle"] { --state-color: #7a8699; --state-soft: rgba(122, 134, 153, .16); }
 [data-state="listening"] { --state-color: #16a34a; --state-soft: rgba(22, 163, 74, .16); }
+[data-state="follow_up"] { --state-color: #0d9488; --state-soft: rgba(13, 148, 136, .16); }
 [data-state="processing"] { --state-color: #f59e0b; --state-soft: rgba(245, 158, 11, .18); }
 [data-state="speaking"] { --state-color: #3b82f6; --state-soft: rgba(59, 130, 246, .16); }
 [data-state="aborting"] { --state-color: #ef4444; --state-soft: rgba(239, 68, 68, .16); }
@@ -209,6 +210,7 @@ a { color: var(--accent); }
   transition: background .3s, transform .3s;
 }
 .brand-orb[data-state="listening"] .orb-core,
+.brand-orb[data-state="follow_up"] .orb-core,
 .brand-orb[data-state="speaking"] .orb-core { animation: breathe 1.2s ease-in-out infinite; }
 .brand-orb[data-state="offline"] .orb-core { opacity: .6; }
 
@@ -459,14 +461,17 @@ details.adv .adv-body { padding: 6px 0 10px; }
   opacity: 0; pointer-events: none;
 }
 .hero[data-state="listening"] .orb-ring,
+.hero[data-state="follow_up"] .orb-ring,
 .hero[data-state="speaking"] .orb-ring,
 .hero[data-state="processing"] .orb-ring {
   animation: ripple 2s cubic-bezier(.2, .6, .3, 1) infinite;
 }
 .hero[data-state="listening"] .orb-ring.r2,
+.hero[data-state="follow_up"] .orb-ring.r2,
 .hero[data-state="speaking"] .orb-ring.r2,
 .hero[data-state="processing"] .orb-ring.r2 { animation-delay: 1s; }
 .hero[data-state="listening"] .orb-core,
+.hero[data-state="follow_up"] .orb-core,
 .hero[data-state="speaking"] .orb-core { animation: breathe 1.4s ease-in-out infinite; }
 
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; }

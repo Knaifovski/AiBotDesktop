@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.6.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.7.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 186 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 22 — веб-API/панель).
+- 202 автотеста (`uv run pytest`, ~7 с), без звуковой карты, GPU и API-ключа (из них 24 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v5_6_ru` и `v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -34,7 +34,7 @@
 | FR-1.3 | ✅ | `wake/openwakeword_engine.py` | ONNX локально; сеть не используется |
 | FR-1.4 | ✅ | `Config.wake.words[].threshold`, `apply_thresholds` | `test_config`, hot-reload порогов |
 | FR-1.5 | ✅ | `audio/devices.py` (`resolve_device`, `list_devices`) | CLI `list-devices`; выбор по имени/индексу |
-| FR-1.6 | ✅ | `core/state.py`, лог переходов, трей | `test_controller` (последовательность состояний) |
+| FR-1.6 | ✅ | `core/state.py` (`IDLE/LISTENING/FOLLOW_UP/PROCESSING/SPEAKING/ABORTING/MUTED`), лог переходов, трей (цвет `FOLLOW_UP`), UI «Можно ответить…» с обратным отсчётом | `test_controller` (последовательность состояний), `tests/test_follow_up.py` |
 | FR-1.7 | ✅ | захват команды только в `LISTENING`; KWS-поток всегда | `test_controller` (во время `SPEAKING` команда не пишется) |
 | FR-1.8 | ✅ | `_feed_abort_detection`, KWS во всех состояниях | `test_abort_during_speaking_by_stop_word` |
 | FR-1.9 | ✅ | `audio/beep.py`, `_play_beep` | `test_wake_word_only_aborts_with_beep` (два разных блипа) |
@@ -84,6 +84,7 @@
 | FR-4.12 | ✅ | `JsonlSessionStore`, `restore_last_session` | `test_jsonl_persistence_and_restore` |
 | FR-4.13 | ✅ | `SessionManager.select_context` | `test_context_trimming_by_turns`, `test_context_trimming_by_chars_keeps_leading_user` |
 | FR-4.14 | ✅ | `ErrorMessagesConfig`, `config.example.toml` | `test_controller` (сообщения берутся из конфига) |
+| FR-4.15 | ✅ | `SessionConfig.follow_up_s` (4.0 с, 0 — выкл., D-038), `Controller._start_follow_up` / `_finish_command_task` (`_follow_up_pending`), `State.FOLLOW_UP`, окно `CommandRecorder` с `no_speech_timeout_ms=follow_up_s*1000` и `preroll_discard_ms=0`, `follow_up_ms`, UI «Можно ответить…», поле в «Настройках» | `tests/test_follow_up.py` (14 тестов: окно после ответа, обратный отсчёт и таймаут, продолжение в той же сессии, поздний старт речи на 3.6 с, `follow_up_s=0`, нет окна после ошибки/новой сессии/echo/отбоя, «Сказать»/«Пауза»/«Сброс»/«Отбой» в окне, KWS-хит игнорируется, STT-режим + активация после таймаута), `test_web.py` (состояние `follow_up`, `follow_up_ms`, 409 на пробу/тест звука, действия `new_session`/`listen`/`toggle_mute`), `test_config.py` (дефолт 4.0, горячий параметр) |
 
 ### FR-5. TTS
 
@@ -159,10 +160,10 @@
 | FR-10.8 | ✅ | `Controller.restart_audio`, `frame_source_factory` в `build_controller`, `SOFT_AUDIO_RESTART_PATHS` | `test_put_config_audio_device_reopens_capture`, `test_restart_changes_split_soft_audio_vs_hard`; smoke с реальными устройствами |
 | FR-10.9 | ✅ | `_get_logs`, `read_log_tail`, вкладка «Логи» | `test_logs_endpoint_returns_tail`; smoke |
 | FR-10.10 | ✅ | `_post_actions(restart_app)`, `run_app` (`subprocess.Popen`), оверлей и переподключение в `app.js` | smoke: перезапуск из API, новый процесс поднялся, токен сохранился |
-| FR-10.11 | ✅ | `renderBanners` в `app.js`, поля `api_key`/`wake_models_missing`/`echo_mode` в `/api/state` | `test_state_payload_reflects_session` |
+| FR-10.11 | ✅ | `renderBanners` в `app.js`, поля `api_key`/`wake_models_missing`/`echo_mode`/`follow_up_ms` в `/api/state`; состояние `follow_up` в `STATE_META` (обратный отсчёт), кнопки/заголовок окна | `test_state_payload_reflects_session`, `test_state_and_actions_in_follow_up_window`, `test_follow_up_allows_listen_and_mute_actions` |
 | FR-10.12 | ✅ | `_config_payload` (ключ → `""`), правило «пустой api_key = не менять» в `_put_config` | `test_api_key_is_masked_in_responses_and_kept_when_blank` |
 | FR-10.13 | ✅ | `web/static/*` (без сборки, адаптивная вёрстка), раздача `/static/{app.js,style.css}` | `test_static_files_are_served`, Playwright: мобильная раскладка 420px; вёрстка в браузере Windows — M0 |
-| FR-10.14 | ✅ | `config.HotkeysConfig.listen` (`<ctrl>+<alt>+<space>`), `ui/hotkeys.py` (`normalize_hotkey`), `Controller._on_ui_event("listen")`, `POST /api/actions {listen}`, кнопка `#btn-listen` в `app.js` | `test_action_listen_push_to_talk` (старт, досрочное завершение, полный цикл без кодового слова, 409 в занятых состояниях), `tests/test_hotkeys.py` (формат pynput и нормализация старых конфигов), Playwright на живом сервере: «Сказать» → «Слушаю…» → «Готово» → «Ожидание» |
+| FR-10.14 | ✅ | `config.HotkeysConfig.listen` (`<ctrl>+<alt>+<space>`), `ui/hotkeys.py` (`normalize_hotkey`), `Controller._on_ui_event("listen")` (в т.ч. досрочное завершение в `FOLLOW_UP`), `POST /api/actions {listen}` (разрешён в `IDLE/LISTENING/FOLLOW_UP`), кнопка `#btn-listen` в `app.js` | `test_action_listen_push_to_talk` (старт, досрочное завершение, полный цикл без кодового слова, 409 в занятых состояниях), `tests/test_follow_up.py::test_listen_action_in_follow_up_finishes_recording_early`, `test_web.py::test_follow_up_allows_listen_and_mute_actions`, `tests/test_hotkeys.py`; Playwright на живом сервере: «Сказать» → «Слушаю…» → «Готово» → «Ожидание» |
 | FR-10.15 | ✅ | `buildOnboardingSteps`/`renderOnboarding` в `app.js`, HTML-карточка `#onboarding`, шпаргалка `#cheat-body` | Playwright: мастер с прогрессом, шаги-кнопки, «Скрыть»/«Показать»; сверка id JS↔HTML |
 | FR-10.16 | ✅ | `style.css` (переменные тем, адаптив), `app.js` (`applyTheme`, `collectForm`/`updateDirty`, `confirmDialog`, `hashchange`, `renderHeroMeta`) | Playwright: тёмная тема, dirty-точка и модалка, hash-навигация (`#commands`, `#sound`), чипы латентности; 0 ошибок в консоли |
 | FR-10.17 | ✅ / 🟡 | `start.bat`, `start.sh` | `start.sh` синтаксис/права; реальный запуск `start.bat` — M0 на Windows |
@@ -191,6 +192,7 @@
 | STT-активация (v0.4.0) | `tests/test_stt_wake.py` (см. FR-1.12); живой прогон `run --wav` с фразой «Нейросаня, какая погода?» (macOS `say` → WAV): в логе `STT-активация: услышал «Ниросания, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `Команда вместе с кодовым словом: «какая погода?»` → `[echo] какая погода?`; JS-синтаксис и id сверены |
 | Активация «из коробки» (v0.4.1) | `tests/test_wake_factory.py` (5 тестов) + `test_stt_wake.py::test_openwakeword_without_models_falls_back_to_stt`, `test_stt_wake_alias_maps_to_canonical_phrase` + `test_web.py::test_state_reports_stt_fallback_when_wake_models_missing`; живой `run --wav` с конфигом как у пользователя (`engine = "openwakeword"`, моделей нет, `stt.model = tiny`, CPU): `Модели кодовых слов не найдены … включаю активацию через распознавание речи (STT)` → `STT-активация: услышал «Ниросаня, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `[echo] какая погода?`, код 0; `initial_prompt = "Нейросаня."` на tiny: «Ниросания» → «Ниросаня», фраза без кодового слова распознана без искажений |
 | Голос Silero v5_6_ru (v0.5.0) | `tests/test_tts.py` (+4: дефолт `v5_6_ru`, `v5_6_ru.pt` + `*.partial` не трогают `v4_ru.pt`, откат `_apply` без флагов, переключение `v4_ru` → `v5_6_ru` на лету), `test_config.py` (дефолт модели и `tts.model` в горячих), `test_web.py::test_put_config_tts_model_is_hot_change`; живой `voice-assistant say "Привет! Я Нейросаня. Как у тебя дела?"` (macOS, CPU): `Silero TTS загружен: v5_6_ru`, 3.74 с звука 48 кГц (v4_ru — 2.90 с); после загрузки синтез 0.03–0.4 с; кэш `.../src/silero/model/v5_6_ru.pt`; JS-синтаксис и id сверены |
+| Окно продолжения после ответа (v0.7.0) | `tests/test_follow_up.py` (14 тестов: окно открывается после ответа, подпись «жду продолжения», `follow_up_ms`, таймаут 4 с → `IDLE`, второй вопрос без кодового слова в той же сессии → окно снова, старт речи на 3.6 с не обрезается, `follow_up_s=0` — выкл., нет окна после ошибки/новой сессии/echo/отбоя, «Сказать»/«Пауза»/«Сброс»/«Отбой» в окне, KWS-хит в окне игнорируется, STT-режим: окно → таймаут → снова активация по «Саша»); `tests/test_web.py` (+2: `/api/state` `follow_up_ms`/`busy`/подпись, 409 на пробу/тест звука, действия `new_session`/`listen`/`toggle_mute`); `tests/test_config.py` (дефолт 4.0, горячий параметр); `fakes.make_cfg` по умолчанию `follow_up_s=0`; JS-синтаксис и id сверены | Живой прогон (macOS, CPU): реальные Silero TTS `v5_6_ru` и faster-whisper `tiny` + локальный мок-LLM, без микрофона: «Саша, какая погода?» → ответ озвучен → состояние `FOLLOW_UP` → «А завтра!» (Whisper tiny) без кодового слова → второй ответ в той же сессии (`А завтра!` в истории) |
 | Ассистент «Саша» и слова «Саша/Саня/Санек» (v0.6.0) | `tests/test_stt_wake.py` (42 теста: короткие имена, алиас «Сань», «Санёк»→«Санек», «Саш»→«Саша», ложные «санки/каша/Маша/Таня» не срабатывают, длинные слова через скелет), `tests/test_commands.py` (20 тестов: «Саша стоп», «Саня стой», чистка команд), `tests/test_config.py` (дефолты, миграция `LEGACY_TOML`, кастом не трогается, идемпотентность), `test_wake_factory.py`, `test_web.py` (HTML без «Нейросаня», `wake_models_missing` = sasha/sanya/sanek, тестовая фраза TTS «Привет! Я Саша»); живой `run --wav` (echo, stt tiny CPU): Silero `say "Саша, какая погода?"` → `STT-активация: услышал «Саша какая погода?»` → `Кодовое слово (STT): «Саша»` → `[echo] какая погода?`, код 0; `check-config` на старом конфиге: `Старые настройки ассистента «Нейросаня» обновлены на «Саша» (wake.words, commands.abort, stt.initial_prompt, llm.system_prompt)` → `слова: Саша (0.5), Саня (0.8), Санек (0.8)`; JS-синтаксис и id сверены |
 | Восстановление Silero TTS (v0.3.4) | `tests/test_tts.py` (6 тестов: маркеры «PytorchStreamReader … central directory», кандидаты на удаление — целевой `v4_ru.pt` + `*.partial`, чужая `v3_ru.pt` не тронута; повторная загрузка после удаления; `TtsError` с путём при неудачном повторе; нет повтора на HTTP 503); живой smoke на macOS: `voice-assistant say …` → 1.29 с звука за 3.45 с |
 | Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
@@ -212,7 +214,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 186 тестов
+uv run pytest                        # 202 теста
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

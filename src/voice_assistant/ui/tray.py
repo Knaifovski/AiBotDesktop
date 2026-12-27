@@ -11,6 +11,7 @@ from ..core.state import State, state_label
 _COLORS = {
     State.IDLE: (90, 110, 140),
     State.LISTENING: (46, 160, 67),
+    State.FOLLOW_UP: (32, 148, 136),
     State.PROCESSING: (210, 150, 40),
     State.SPEAKING: (50, 120, 220),
     State.ABORTING: (200, 50, 50),

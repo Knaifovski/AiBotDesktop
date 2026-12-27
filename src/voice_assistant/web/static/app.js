@@ -10,6 +10,7 @@ const icon = (name) => `<svg class="icon"><use href="#i-${name}"></use></svg>`;
 const STATE_META = {
   idle: { label: 'Ожидание', sub: 'Скажи «Саша» (или «Саня», «Санек») и задай вопрос — или нажми «Сказать».', orb: 'mic' },
   listening: { label: 'Слушаю…', sub: 'Говори команду — запись сама остановится, когда ты замолчишь.', orb: 'wave' },
+  follow_up: { label: 'Можно ответить…', sub: 'Скажи следующий вопрос без кодового слова — или подожди, и я вернусь в ожидание.', orb: 'wave' },
   processing: { label: 'Думаю…', sub: 'Распознаю команду и спрашиваю у ИИ-модели.', orb: 'sparkles' },
   speaking: { label: 'Говорю', sub: 'Отвечаю голосом. Скажи «Саша стоп» или нажми «Отбой», чтобы прервать.', orb: 'speaker' },
   aborting: { label: 'Отбой', sub: 'Останавливаюсь…', orb: 'stop' },
@@ -316,12 +317,12 @@ async function onTabShown(name) {
 
 function refreshButtons() {
   const st = app.state ? app.state.state : null;
-  const busy = ['listening', 'processing', 'speaking'].includes(st);
+  const busy = ['listening', 'follow_up', 'processing', 'speaking'].includes(st);
   $('btn-abort').disabled = !busy;
-  $('btn-mute').disabled = !['idle', 'muted'].includes(st);
-  $('btn-new-session').disabled = !['idle', 'muted'].includes(st);
-  $('btn-listen').disabled = !['idle', 'listening'].includes(st);
-  const listening = st === 'listening';
+  $('btn-mute').disabled = !['idle', 'muted', 'follow_up'].includes(st);
+  $('btn-new-session').disabled = !['idle', 'muted', 'follow_up'].includes(st);
+  $('btn-listen').disabled = !['idle', 'listening', 'follow_up'].includes(st);
+  const listening = st === 'listening' || st === 'follow_up';
   $('btn-listen-text').textContent = listening ? 'Готово' : 'Сказать';
   $('btn-listen-icon').setAttribute('href', listening ? '#i-check' : '#i-mic');
   const muted = st === 'muted';
@@ -338,7 +339,12 @@ function renderState(s) {
   $('hero').dataset.state = st;
   $('hero-orb-icon').setAttribute('href', `#i-${meta.orb}`);
   $('state-label').textContent = meta.label;
-  $('state-sub').textContent = meta.sub;
+  let sub = meta.sub;
+  if (st === 'follow_up' && s.follow_up_ms != null) {
+    const sec = Math.max(1, Math.ceil(s.follow_up_ms / 1000));
+    sub = `Скажи следующий вопрос без кодового слова — осталось ${sec} с (или подожди, и я вернусь в ожидание).`;
+  }
+  $('state-sub').textContent = sub;
   $('version-line').textContent = `v${s.version}`;
   refreshButtons();
   renderHeroMeta(s);
@@ -349,7 +355,9 @@ function renderState(s) {
   $('session-info').textContent = s.session && s.session.id
     ? `сессия ${s.session.id} · ${s.session.messages.length} сообщ.`
     : '';
-  document.title = st === 'listening' ? '● Слушаю — Саша' : 'Саша — панель управления';
+  document.title = st === 'listening' ? '● Слушаю — Саша'
+    : st === 'follow_up' ? '● Можно ответить — Саша'
+    : 'Саша — панель управления';
 }
 
 function renderHeroMeta(s) {
@@ -825,6 +833,7 @@ function wakeWordsPatch() {
 function fillSettingsTab() {
   const c = app.config;
   $('session-idle-timeout').value = c.session.idle_timeout_min;
+  $('session-follow-up').value = c.session.follow_up_s;
   $('session-max-turns').value = c.session.max_turns;
   $('session-max-chars').value = c.session.max_chars;
   $('session-persist').checked = !!c.session.persist_history;
@@ -1130,6 +1139,7 @@ function bindEvents() {
     await saveConfig({
       session: {
         idle_timeout_min: numVal('session-idle-timeout'),
+        follow_up_s: numVal('session-follow-up'),
         max_turns: intVal('session-max-turns'),
         max_chars: intVal('session-max-chars'),
         persist_history: $('session-persist').checked,

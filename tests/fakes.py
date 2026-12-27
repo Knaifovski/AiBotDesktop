@@ -165,7 +165,7 @@ def make_cfg(**sections: dict[str, Any]) -> Config:
         },
         "wake": {"engine": "none", "abort_check_window_ms": 640, "hit_cooldown_s": 0.0},
         "tts": {"min_chunk_chars": 15, "max_chunk_chars": 120},
-        "session": {"persist_history": False, "restore_last_session": False},
+        "session": {"persist_history": False, "restore_last_session": False, "follow_up_s": 0.0},
         "hotkeys": {"enabled": False},
         "ui": {"tray": False},
         "web": {"enabled": False, "token_file": "logs/web_token.txt"},

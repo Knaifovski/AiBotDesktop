@@ -115,6 +115,7 @@ async def test_state_payload_reflects_session(tmp_path):
             assert data["stt_device"] is None
             assert data["audio_error"] is None
             assert data["last_wake"] is None
+            assert data["follow_up_ms"] is None
             assert data["hotkeys"]["listen"] == "<ctrl>+<alt>+<space>"
             assert data["hotkeys"]["enabled"] is False
             assert data["last_turn"] is not None
@@ -159,6 +160,67 @@ async def test_logs_endpoint_returns_tail(tmp_path):
 
 
 # ---------- конфигурация ----------
+
+
+async def test_state_and_actions_in_follow_up_window(tmp_path):
+    h = Harness(
+        cfg=web_cfg(tmp_path, session={"follow_up_s": 4.0}),
+        stt_script=["Какая погода?"],
+        llm_script=["Солнечно."],
+    )
+    ui = make_ui(h.controller, tmp_path)
+    async with h, make_client(ui) as client:
+        h.push(*CMD_FRAMES)
+        await h.wait_for(
+            lambda: h.controller.state == State.FOLLOW_UP and len(h.sessions.current.messages) == 2,
+            msg="follow-up window",
+        )
+        data = (await client.get("/api/state")).json()
+        assert data["state"] == "follow_up"
+        assert data["state_label"] == "жду продолжения"
+        assert data["busy"] is True
+        assert data["follow_up_ms"] is not None and 0 < data["follow_up_ms"] <= 4000
+        # во время окна проба микрофона и тест звука заняты
+        r = await client.post("/api/audio/mic-probe", json={"device": "fake-mic", "duration_ms": 500})
+        assert r.status_code == 409
+        r = await client.post("/api/tts-test", json={})
+        assert r.status_code == 409
+        # «Новый разговор» в окне разрешён: окно отменяется, сессия сбрасывается, возврат в ожидание
+        r = await client.post("/api/actions", json={"action": "new_session"})
+        assert r.status_code == 200
+        await h.wait_for(lambda: h.controller.state == State.IDLE, msg="reset from follow-up")
+        assert h.sessions.current.messages == []
+        assert (await client.get("/api/state")).json()["follow_up_ms"] is None
+
+
+async def test_follow_up_allows_listen_and_mute_actions(tmp_path):
+    h = Harness(
+        cfg=web_cfg(tmp_path, session={"follow_up_s": 4.0}),
+        stt_script=["Какая погода?", "Какая погода?"],
+        llm_script=["Солнечно."],
+    )
+    ui = make_ui(h.controller, tmp_path)
+    async with h, make_client(ui) as client:
+        h.push(*CMD_FRAMES)
+        await h.wait_for(
+            lambda: h.controller.state == State.FOLLOW_UP and len(h.sessions.current.messages) == 2,
+            msg="follow-up window",
+        )
+        # «Сказать» в окне разрешено: без речи завершает запись досрочно и возвращает в ожидание
+        r = await client.post("/api/actions", json={"action": "listen"})
+        assert r.status_code == 200
+        await h.wait_for(lambda: h.controller.state == State.IDLE, msg="listen closes follow-up")
+        # пауза из окна продолжения: окно отменяется, состояние «пауза»
+        h.controller.post_ui_event("listen")
+        await h.wait_for(lambda: h.controller.state == State.LISTENING, msg="listening")
+        h.controller.post_ui_event("listen")
+        await h.wait_for(lambda: h.controller.state == State.IDLE, msg="idle after manual")
+        # новое окно продолжения после ответа
+        h.push(*CMD_FRAMES)
+        await h.wait_for(lambda: h.controller.state == State.FOLLOW_UP, msg="follow-up again")
+        r = await client.post("/api/actions", json={"action": "toggle_mute"})
+        assert r.status_code == 200
+        await h.wait_for(lambda: h.controller.state == State.MUTED, msg="muted from follow-up")
 
 
 async def test_put_config_hot_changes_applied_and_saved(tmp_path):

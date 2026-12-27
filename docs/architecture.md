@@ -83,8 +83,9 @@
    toggle_mute (из IDLE) ⇄ MUTED (кадры игнорируются)
 ```
 
-Состояния и подписи (FR-1.6, FR-9.6): `IDLE` «ожидание», `LISTENING` «слушаю», `PROCESSING` «обработка»,
-`SPEAKING` «говорю», `ABORTING` «отбой» (короткое, на время блипа), `MUTED` «пауза».
+Состояния и подписи (FR-1.6, FR-9.6): `IDLE` «ожидание», `LISTENING` «слушаю», `FOLLOW_UP` «жду продолжения»
+(UI «Можно ответить…», v0.7.0, D-038), `PROCESSING` «обработка», `SPEAKING` «говорю», `ABORTING` «отбой»
+(короткое, на время блипа), `MUTED` «пауза».
 
 Переходы и кто их инициирует:
 
@@ -99,18 +100,21 @@
 | `RecorderEvent.DONE` | `LISTENING` | `PROCESSING`, запуск `_process_command` |
 | `RecorderEvent.NO_SPEECH` | `LISTENING` | `IDLE` |
 | окно отбоя → STT → фраза отбоя | `PROCESSING`/`SPEAKING`/`LISTENING` | `_abort` |
-| хоткей `abort` | `LISTENING`/`PROCESSING`/`SPEAKING` | `_abort` |
+| хоткей `abort` | `LISTENING`/`FOLLOW_UP`/`PROCESSING`/`SPEAKING` | `_abort` |
 | `_abort` | — | отмена задачи, `player.stop()`, `ABORTING`, блип отбоя, `IDLE` |
 | первый сегмент в плеере | `PROCESSING` | `SPEAKING` |
-| задача завершилась/ошибка | `PROCESSING`/`SPEAKING` | `IDLE` |
-| `toggle_mute` | `IDLE`/`MUTED` | `MUTED` ⇄ `IDLE` |
-| `reset_session` | `IDLE`/`MUTED` | новая сессия (лог) |
+| задача завершилась/ошибка | `PROCESSING`/`SPEAKING` | `IDLE`; после успешного озвученного ответа и `session.follow_up_s > 0` → `_start_follow_up` (`FOLLOW_UP`, без блипа) |
+| окно продолжения: `RecorderEvent.DONE` | `FOLLOW_UP` | `PROCESSING`, вопрос продолжает ту же сессию (без кодового слова) |
+| окно продолжения: `RecorderEvent.NO_SPEECH` | `FOLLOW_UP` | `IDLE` (тихо, «Окно продолжения истекло»), STT-активация снова активна |
+| хит KWS / `listen` / `toggle_mute` / `reset_session` в окне | `FOLLOW_UP` | хит KWS игнорируется (слово вырежется из команды); `listen` → `_finish_recording("manual")`; `toggle_mute` → `MUTED`; `reset_session` → новая сессия и `IDLE` |
+| `toggle_mute` | `IDLE`/`MUTED`/`FOLLOW_UP` | `MUTED` ⇄ `IDLE` |
+| `reset_session` | `IDLE`/`MUTED`/`FOLLOW_UP` | новая сессия (лог) |
 | `quit`, SIGINT/SIGTERM | любое | остановка цикла, `_shutdown` |
 
 ## Обработка команды (`_process_command`)
 
 1. STT (`asyncio.to_thread`, под `_stt_lock`). Ошибка → голосом `errors.stt` → `IDLE`.
-2. `clean_command_text` — удаление кодовых слов (fuzzy, включая «Нейро Саня»). Пусто → отбой с блипом.
+2. `clean_command_text` — удаление кодовых слов (fuzzy, алиасы; включая «Саша» в окне продолжения). Пусто → отбой с блипом.
 3. Проверка отбоя по очищенному и исходному тексту (`wake_triggered=True`) → `_abort`.
 4. Проверка команды новой сессии (`commands.new_session`) → `sessions.start_new("голосовая команда")`,
    голосом `errors.new_session` → `IDLE` (LLM не вызывается).
@@ -212,8 +216,9 @@ Starlette-приложение WebUI (тот же asyncio-цикл, что и Co
   настройки и чат; SSE/WebSocket не используются (D-027). Вкладка «Логи» опрашивает `/api/logs` раз в 1.5 с.
   В ответе `/api/state`, кроме состояния и сессии: `api_key`, `wake_models_missing`, `wake_engine` (фактический
   движок с учётом авто-фолбэка), `wake_engine_configured`, `wake_stt_fallback`, `last_wake` (последняя попытка
-  STT-активации: `text`, `matched`, `canonical`, `remainder`, `ok`, `error`, `at`), `audio_devices`, `stt_device`,
-  `last_turn` (мс: `stt_ms`, `first_token_ms`, `tts_first_audio_ms`, `first_audio_ms`, `total_ms`), `hotkeys`.
+  STT-активации: `text`, `matched`, `canonical`, `remainder`, `ok`, `error`, `at`), `follow_up_ms` (остаток окна
+  продолжения в мс или `null`), `audio_devices`, `stt_device`, `last_turn` (мс: `stt_ms`, `first_token_ms`,
+  `tts_first_audio_ms`, `first_audio_ms`, `total_ms`), `hotkeys`.
   `index.html` отдаётся с `Cache-Control: no-cache`, чтобы панель не залипала после обновления.
 - **Фронтенд (v0.3.0, D-029).** Вкладки: Главная (статус-орб, кнопки «Сказать»/«Пауза»/«Отбой»/«Новый
   разговор», чипы латентности, мастер «Быстрая настройка», чат, шпаргалка), Звук, Голос, ИИ-модель, Команды,
@@ -229,7 +234,7 @@ Starlette-приложение WebUI (тот же asyncio-цикл, что и Co
 - **Перезапуск.** `POST /api/actions {restart_app}` → `on_restart` → `controller.request_stop()`; после
   остановки цикла и веб-сервера `run_app` делает `subprocess.Popen([sys.executable, "-m", "voice_assistant",
   *sys.argv[1:]])` и выходит. Токен тот же (файл), панель после переподключения продолжает работать.
-- **Проба микрофона.** Проверяется занятость (`LISTENING/PROCESSING/SPEAKING` → 409) и `_probe_lock`;
+- **Проба микрофона.** Проверяется занятость (`LISTENING/FOLLOW_UP/PROCESSING/SPEAKING` → 409) и `_probe_lock`;
   `controller.pause_capture()` → `probe_microphone(device, 4000)` → `resume_capture()` в `finally`;
   `compute_levels` даёт RMS по 100 мс (40 полосок в UI); если RMS < 0.001 — STT не вызывается (`silent: true`);
   иначе `controller.transcribe(audio)` → текст или `stt_error`.

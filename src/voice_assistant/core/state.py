@@ -11,6 +11,7 @@ from typing import Callable
 class State(str, Enum):
     IDLE = "idle"
     LISTENING = "listening"
+    FOLLOW_UP = "follow_up"  # окно продолжения после ответа (D-038)
     PROCESSING = "processing"
     SPEAKING = "speaking"
     ABORTING = "aborting"
@@ -20,6 +21,7 @@ class State(str, Enum):
 STATE_LABELS_RU: dict[State, str] = {
     State.IDLE: "ожидание",
     State.LISTENING: "слушаю",
+    State.FOLLOW_UP: "жду продолжения",
     State.PROCESSING: "обработка",
     State.SPEAKING: "говорю",
     State.ABORTING: "отбой",

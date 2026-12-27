@@ -137,6 +137,9 @@ class Controller:
         self._stt_wake_busy = False
         # последняя попытка STT-активации (для диагностики в панели): что услышали, совпало ли
         self.last_wake: dict[str, Any] | None = None
+        # FR-4.15 (D-038): окно продолжения после ответа — флаг для _finish_command_task и старт окна
+        self._follow_up_pending = False
+        self._follow_up_started_at: float | None = None
 
     # --- доступ к состоянию ---
 
@@ -167,6 +170,15 @@ class Controller:
     @property
     def player(self) -> Player:
         return self._player
+
+    @property
+    def follow_up_ms(self) -> int | None:
+        """Сколько миллисекунд осталось в окне продолжения после ответа (для панели), или None."""
+        if self.state != State.FOLLOW_UP or self._follow_up_started_at is None:
+            return None
+        window_ms = self.cfg.session.follow_up_s * 1000.0
+        left = window_ms - (self._clock() - self._follow_up_started_at) * 1000.0
+        return max(0, int(round(left)))
 
     # --- внешние события (можно звать из любых потоков: хоткеи, трей, сигналы) ---
 
@@ -243,7 +255,7 @@ class Controller:
         if factory is None:
             return
         async with self._audio_lock:
-            if self.state in (State.LISTENING, State.PROCESSING, State.SPEAKING):
+            if self.state in (State.LISTENING, State.FOLLOW_UP, State.PROCESSING, State.SPEAKING):
                 await self._abort("смена аудиоустройства", beep=False)
             old = self._frame_source
             with contextlib.suppress(Exception):
@@ -365,7 +377,7 @@ class Controller:
         if ev == "quit":
             self._stop_event.set()
         elif ev == "abort":
-            if self.state in (State.PROCESSING, State.SPEAKING, State.LISTENING):
+            if self.state in (State.PROCESSING, State.SPEAKING, State.LISTENING, State.FOLLOW_UP):
                 self._spawn(self._abort("горячая клавиша"))
         elif ev == "toggle_mute":
             self._toggle_mute()
@@ -375,7 +387,7 @@ class Controller:
             if self.state == State.IDLE:
                 self._log.info("Команда «Сказать»: начинаю запись")
                 self._start_listening(self._clock())
-            elif self.state == State.LISTENING:
+            elif self.state in (State.LISTENING, State.FOLLOW_UP):
                 self._log.info("Команда «Сказать»: завершаю запись досрочно")
                 self._finish_recording("manual")
             elif self.state == State.MUTED:
@@ -383,14 +395,22 @@ class Controller:
             else:
                 self._log.info("Ассистент занят — «Сказать» сейчас недоступно")
         elif ev == "reset_session":
-            if self.state in (State.IDLE, State.MUTED):
+            if self.state == State.FOLLOW_UP:
+                self._recorder = None
+                self._set_state(State.IDLE)
+                self._sessions.start_new("горячая клавиша")
+                self._log.info("Сессия сброшена горячей клавишей (окно продолжения отменено)")
+            elif self.state in (State.IDLE, State.MUTED):
                 self._sessions.start_new("горячая клавиша")
                 self._log.info("Сессия сброшена горячей клавишей")
             else:
                 self._log.info("Сброс сессии доступен только в ожидании")
 
     def _toggle_mute(self) -> None:
-        if self.state == State.IDLE:
+        if self.state in (State.IDLE, State.FOLLOW_UP):
+            if self.state == State.FOLLOW_UP:
+                self._recorder = None
+                self._follow_up_pending = False
             self._set_state(State.MUTED)
         elif self.state == State.MUTED:
             self._set_state(State.IDLE)
@@ -405,12 +425,14 @@ class Controller:
             return
         now = self._clock()
         hits = self._wake.feed(frame)
-        if hits:
+        # В окне продолжения кодовое слово не обязательно и не завершает запись досрочно (D-038):
+        # если пользователь по привычке скажет «Саша, а завтра?» — слово просто вырежется из команды.
+        if hits and state != State.FOLLOW_UP:
             for h in hits:
                 self._log.info("Кодовое слово: «%s» (score %.2f)", h.phrase, h.score)
             self._handle_wake_hit(hits[0], now)
             state = self.state
-        if state == State.LISTENING:
+        if state in (State.LISTENING, State.FOLLOW_UP):
             self._feed_recorder(frame, now)
         elif state in (State.PROCESSING, State.SPEAKING):
             self._feed_abort_detection(frame)
@@ -421,6 +443,8 @@ class Controller:
 
     def _handle_wake_hit(self, hit: Any, now: float) -> None:
         state = self.state
+        if state == State.FOLLOW_UP:
+            return
         if state == State.IDLE:
             self._start_listening(now)
         elif state == State.LISTENING:
@@ -434,11 +458,32 @@ class Controller:
     # --- запись команды ---
 
     def _start_listening(self, now: float) -> None:
+        self._follow_up_pending = False
         self._abort_check = None
         self._recorder = CommandRecorder(self._vad, self.cfg.vad, frame_ms=FRAME_MS)
         self._recorder.start(now)
         self._set_state(State.LISTENING)
         self._play_beep("activation")
+
+    def _start_follow_up(self) -> None:
+        """FR-4.15 (D-038): окно продолжения после ответа — слушаем без кодового слова."""
+        window_s = self.cfg.session.follow_up_s
+        window_ms = int(round(window_s * 1000))
+        if window_ms <= 0:
+            self._set_state(State.IDLE)
+            return
+        now = self._clock()
+        # Блипа активации нет, поэтому не выбрасываем начало фразы (preroll_discard_ms=0);
+        # таймаут «не начал говорить» = окно продолжения, дальше запись как обычно.
+        follow_vad = self.cfg.vad.model_copy(
+            update={"no_speech_timeout_ms": window_ms, "preroll_discard_ms": 0}
+        )
+        self._abort_check = None
+        self._recorder = CommandRecorder(self._vad, follow_vad, frame_ms=FRAME_MS)
+        self._recorder.start(now)
+        self._follow_up_started_at = now
+        self._log.info("Окно продолжения: %.1f с — можно задать вопрос без кодового слова", window_s)
+        self._set_state(State.FOLLOW_UP)
 
     def _feed_recorder(self, frame: np.ndarray, now: float) -> None:
         rec = self._recorder
@@ -448,16 +493,20 @@ class Controller:
         if event == RecorderEvent.DONE:
             self._finish_recording("done")
         elif event == RecorderEvent.NO_SPEECH:
-            self._finish_recording("no_speech")
+            self._finish_recording("follow_up_timeout" if self.state == State.FOLLOW_UP else "no_speech")
 
     def _finish_recording(self, reason: str) -> None:
         rec, self._recorder = self._recorder, None
         if rec is None:
             return
+        self._follow_up_pending = False
         # досрочное завершение (повторное кодовое слово) — забираем то, что успели записать
         audio = rec.finish() if rec.active else rec.audio
-        if reason == "no_speech" or audio is None or audio.size == 0:
-            self._log.info("Запись команды завершена без речи (%s) — возврат в ожидание", reason)
+        if reason in ("no_speech", "follow_up_timeout") or audio is None or audio.size == 0:
+            if reason == "follow_up_timeout":
+                self._log.info("Окно продолжения истекло — возврат в ожидание")
+            else:
+                self._log.info("Запись команды завершена без речи (%s) — возврат в ожидание", reason)
             self._set_state(State.IDLE)
             return
         self._log.info("Запись команды завершена (%s): %.2f с", reason, audio.size / SAMPLE_RATE)
@@ -547,6 +596,7 @@ class Controller:
                 await task
         self._recorder = None
         self._abort_check = None
+        self._follow_up_pending = False
         self._set_state(State.ABORTING)
         with contextlib.suppress(Exception):
             self._player.stop()
@@ -560,6 +610,8 @@ class Controller:
     # --- сигналы ---
 
     def _set_state(self, state: State) -> None:
+        if state != State.FOLLOW_UP:
+            self._follow_up_started_at = None
         self.states.set(state)
         if state != State.IDLE and self._stt_wake is not None:
             self._stt_wake.reset()
@@ -682,7 +734,11 @@ class Controller:
     def _finish_command_task(self) -> None:
         if self._task is asyncio.current_task():
             self._task = None
-            if self.state in (State.PROCESSING, State.SPEAKING):
+            follow_up = self._follow_up_pending
+            self._follow_up_pending = False
+            if follow_up and self.state == State.SPEAKING and self.cfg.session.follow_up_s > 0:
+                self._start_follow_up()
+            elif self.state in (State.PROCESSING, State.SPEAKING):
                 self._set_state(State.IDLE)
 
     async def _apply_command_text(self, text: str, timings: dict[str, float]) -> None:
@@ -799,6 +855,9 @@ class Controller:
                 self._sessions.add_assistant(answer)
             timings["t_done"] = self._clock()
             self._log_latency(timings, first_token)
+            # FR-4.15: после озвученного ответа откроем окно продолжения (см. _finish_command_task)
+            if spoken_any:
+                self._follow_up_pending = True
         except asyncio.CancelledError:
             synth_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

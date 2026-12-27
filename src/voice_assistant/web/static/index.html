@@ -367,6 +367,11 @@
           <input type="number" id="session-idle-timeout" min="0.5" max="1440" step="0.5">
         </label>
         <p class="hint">Если не задавать вопросов дольше этого времени, следующая команда начнёт новый разговор.</p>
+        <label class="field">
+          <span>Ждать продолжения после ответа, секунд (0 — выключить)</span>
+          <input type="number" id="session-follow-up" min="0" max="30" step="0.5">
+        </label>
+        <p class="hint">После ответа ассистент ещё несколько секунд слушает без кодового слова — можно сразу задать следующий вопрос. Таймер идёт до начала речи, потом запись работает как обычно.</p>
         <label class="switch-row"><input type="checkbox" id="session-persist"><span class="switch"></span><span>Сохранять историю разговоров в файлы (sessions/*.jsonl)</span></label>
         <details class="adv">
           <summary>Для продвинутых: лимиты контекста и восстановление</summary>

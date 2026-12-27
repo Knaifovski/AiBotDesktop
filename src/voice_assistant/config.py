@@ -187,6 +187,9 @@ class SessionConfig(_Section):
     persist_history: bool = True  # FR-4.12
     history_dir: str = "sessions"
     restore_last_session: bool = False  # восстанавливать последнюю сессию при старте
+    # FR-4.15: окно продолжения после озвученного ответа — сколько секунд ждать начала речи без кодового слова.
+    # 0 — выключено; таймер идёт до начала речи, затем запись как обычно (D-038).
+    follow_up_s: float = Field(default=4.0, ge=0.0, le=30.0)
 
 
 class TtsConfig(_Section):
