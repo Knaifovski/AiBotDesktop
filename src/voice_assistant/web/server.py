@@ -44,7 +44,7 @@ from ..config import (
 )
 from ..core.state import State, state_label
 from ..llm import LlmError
-from ..stt import SttError
+from ..stt import SttError, is_silent_audio
 from ..wake.factory import effective_wake_engine
 from .audio_probe import compute_levels, play_on_device, probe_microphone, read_log_tail
 
@@ -472,7 +472,7 @@ class WebUI:
                 raise _ApiError(500, {"ok": False, "error": "probe", "message": str(exc)}) from exc
             rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64)))) if audio.size else 0.0
             # тишину в STT не гоняем: whisper на пустом звуке любит «галлюцинировать» фразы
-            silent = audio.size < 1600 or rms < 0.001
+            silent = audio.size < 1600 or is_silent_audio(audio, 0.001)
             text: str | None = None
             stt_error: str | None = None
             if not silent:

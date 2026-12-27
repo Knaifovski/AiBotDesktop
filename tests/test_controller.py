@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
+import numpy as np
 import pytest
 
 from fakes import CMD_FRAMES, FRAME, SILENCE, SPEECH, WAKE, FakeClock, Harness, ScriptedSource, make_cfg
@@ -299,3 +300,36 @@ async def test_session_idle_timeout_resets_context():
         contents = [m["content"] for m in h.llm.calls[0]]
         assert "старый вопрос" not in contents
         assert contents[-1] == "новый вопрос"
+
+
+# --- анти-галлюцинации: пустой/отфильтрованный STT не должен озвучиваться и идти в LLM ---
+
+
+@pytest.mark.parametrize("stt_text", ["", "Продолжение следует...", "Субтитры сделал DimaTorzok"])
+async def test_empty_or_hallucinated_stt_is_ignored_silently(stt_text):
+    h = Harness(stt_script=[stt_text])
+    async with h:
+        h.push(*CMD_FRAMES)
+        await h.wait_for(
+            lambda: len(h.stt.calls) == 1 and h.controller.state == State.IDLE,
+            msg="stt result ignored",
+        )
+        await h.settle(30)
+        assert h.llm.calls == []
+        assert h.sessions.current.messages == []
+        assert State.ABORTING not in h.states_log
+        # только блип активации, без блипа отбоя и без TTS
+        assert len(h.player.enqueued) == 1
+        assert h.tts.texts == []
+
+
+async def test_silent_audio_is_not_sent_to_stt():
+    h = Harness(stt_script=["галлюцинация"])
+    async with h:
+        # тишина и очень тихий шум ниже vad.min_rms (0.002) — Whisper не вызывается
+        assert await h.controller.transcribe(np.zeros(3200, dtype=np.float32)) == ""
+        assert await h.controller.transcribe(np.full(3200, 0.0005, dtype=np.float32)) == ""
+        assert h.stt.calls == []
+        # обычная речь уходит в STT
+        assert await h.controller.transcribe(np.full(3200, 0.3, dtype=np.float32)) == "галлюцинация"
+        assert len(h.stt.calls) == 1

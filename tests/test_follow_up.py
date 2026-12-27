@@ -270,3 +270,68 @@ async def test_stt_wake_mode_then_follow_up_without_wake_word():
             msg="stt wake again",
         )
         assert h.sessions.current.messages[-2].content == "который час?"
+
+
+async def test_follow_up_hallucination_is_ignored_and_closes_window():
+    # в тишине окна продолжения VAD поймал шум, Whisper выдал «Продолжение следует...»:
+    # бот не отвечает, сессия не растёт, блипа отбоя нет, окно не переоткрывается
+    h = Harness(cfg=_cfg(), stt_script=["Какая погода?", "Продолжение следует..."], llm_script=["Солнечно."])
+    async with h:
+        await _answer_first(h)
+        h.push(*([SPEECH] * 5 + [SILENCE] * 4))
+        await h.wait_for(
+            lambda: len(h.stt.calls) == 2 and h.controller.state == State.IDLE,
+            msg="hallucination ignored",
+        )
+        await h.settle(30)
+        assert len(h.llm.calls) == 1  # только первый (настоящий) вопрос
+        assert len(h.sessions.current.messages) == 2
+        assert State.ABORTING not in h.states_log
+        assert h.states_log.count(State.FOLLOW_UP) == 1  # окно не открылось заново
+        # только блип активации + TTS первого ответа, без блипа отбоя
+        assert len(h.player.enqueued) == 2
+
+
+async def test_follow_up_empty_stt_is_ignored_and_closes_window():
+    h = Harness(cfg=_cfg(), stt_script=["Какая погода?", ""], llm_script=["Солнечно."])
+    async with h:
+        await _answer_first(h)
+        h.push(*([SPEECH] * 5 + [SILENCE] * 4))
+        await h.wait_for(
+            lambda: len(h.stt.calls) == 2 and h.controller.state == State.IDLE,
+            msg="empty stt ignored",
+        )
+        assert len(h.llm.calls) == 1
+        assert len(h.sessions.current.messages) == 2
+        assert State.ABORTING not in h.states_log
+        assert len(h.player.enqueued) == 2
+
+
+async def test_follow_up_quiet_noise_does_not_reach_stt():
+    # шум в окне продолжения ниже vad.min_rms: VAD его счёл «речью», но в Whisper он не уходит
+    cfg = make_cfg(session={"follow_up_s": 4.0}, vad={"min_rms": 0.2})
+    h = Harness(cfg=cfg, stt_script=["Какая погода?", "Продолжение следует..."], llm_script=["Солнечно."])
+    async with h:
+        await _answer_first(h)
+        assert len(h.stt.calls) == 1
+        # 0.1 достаточно для FakeVad (порог 0.1), но RMS 0.074 < 0.2 → STT пропущен
+        h.push(*([0.1] * 5 + [SILENCE] * 4))
+        await h.wait_for(lambda: h.controller.state == State.IDLE, msg="quiet noise ignored")
+        await h.settle(20)
+        assert len(h.stt.calls) == 1
+        assert len(h.llm.calls) == 1
+        assert len(h.sessions.current.messages) == 2
+        assert State.ABORTING not in h.states_log
+
+
+async def test_follow_up_guard_delays_window_after_answer():
+    cfg = make_cfg(session={"follow_up_s": 4.0, "follow_up_guard_ms": 200})
+    h = Harness(cfg=cfg, stt_script=["Какая погода?"], llm_script=["Солнечно."])
+    async with h:
+        h.push(*CMD_FRAMES)
+        await h.wait_for(lambda: len(h.sessions.current.messages) == 2, msg="answer stored")
+        # пауза-«guard»: ответ уже в истории, но окно продолжения ещё не открыто
+        assert h.controller.state == State.SPEAKING
+        assert State.FOLLOW_UP not in h.states_log
+        await h.wait_for(lambda: h.controller.state == State.FOLLOW_UP, msg="follow-up after guard")
+        assert h.states_log[-1] == State.FOLLOW_UP

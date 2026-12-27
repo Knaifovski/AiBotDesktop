@@ -5,15 +5,17 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import re
 import site
 import sys
 import sysconfig
 import threading
-from typing import Protocol
+from typing import Any, Iterable, Protocol
 
 import numpy as np
 
 from .audio.resample import resample
+from .commands import normalize_text
 from .config import SttConfig
 
 _NVIDIA_DLL_HANDLES: list = []
@@ -59,6 +61,100 @@ class SttError(Exception):
 
 class SttEngine(Protocol):
     def transcribe(self, audio: np.ndarray, sample_rate: int = 16_000) -> str: ...
+
+
+# --- анти-галлюцинации Whisper на тишине/шуме ---
+
+# faster-whisper сам пропускает сегмент только при no_speech_prob > 0.6 И avg_logprob <= -1.0;
+# «уверенные» галлюцинации («Продолжение следует…», «Субтитры сделал DimaTorzok») проходят этот фильтр.
+_NO_SPEECH_PROB_MAX = 0.5
+_AVG_LOGPROB_MIN = -1.0
+_COMPRESSION_RATIO_MAX = 2.4
+
+# Типовые фразы-галлюцинации Whisper (сравнение по всей фразе после нормализации —
+# «включи субтитры» или «включи музыку» не должны отбрасываться).
+_HALLUCINATION_PATTERNS = tuple(
+    re.compile(p)
+    for p in (
+        r"субтитры\b.*",
+        r"(?:сделал|подготовил|создал|перевел|редактировал|редактор|корректор) субтитры.*",
+        r"редактор субтитров.*",
+        r"корректор субтитров.*",
+        r"продолжение следует.*",
+        r"спасибо за внимание.*",
+        r"спасибо за просмотр.*",
+        r"подписывайтесь.*",
+        r"подпишись на канал.*",
+        r"ставьте лайк.*",
+        r"не забудьте подписаться.*",
+        r"смотрите продолжение.*",
+        r"dimatorzok.*",
+        r"thank you.*",
+        r"thanks for watching.*",
+        r"музыка",
+        r"аплодисменты",
+        r"смех",
+        r"тишина",
+    )
+)
+
+
+def is_silent_audio(audio: np.ndarray, min_rms: float) -> bool:
+    """True, если фрагмент пустой или слишком тихий (RMS ниже min_rms) — Whisper не зовём."""
+    x = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if x.size == 0:
+        return True
+    if min_rms <= 0:
+        return False
+    rms = float(np.sqrt(np.mean(np.square(x, dtype=np.float64))))
+    return rms < min_rms
+
+
+def is_hallucination_text(text: str) -> bool:
+    """True, если весь распознанный текст — типовая «субтитровая» галлюцинация Whisper."""
+    norm = normalize_text(text or "")
+    if not norm:
+        return False
+    return any(rx.fullmatch(norm) for rx in _HALLUCINATION_PATTERNS)
+
+
+def segment_is_speech(segment: Any) -> bool:
+    """Фильтр сегмента Whisper по метаданным уверенности (no_speech_prob / avg_logprob / compression)."""
+    no_speech = getattr(segment, "no_speech_prob", None)
+    if no_speech is not None and float(no_speech) >= _NO_SPEECH_PROB_MAX:
+        return False
+    avg_logprob = getattr(segment, "avg_logprob", None)
+    if avg_logprob is not None and float(avg_logprob) <= _AVG_LOGPROB_MIN:
+        return False
+    compression = getattr(segment, "compression_ratio", None)
+    if compression is not None and float(compression) > _COMPRESSION_RATIO_MAX:
+        return False
+    return True
+
+
+def collect_speech_text(segments: Iterable[Any], logger: logging.Logger | None = None) -> str:
+    """Склеить текст только «живых» сегментов Whisper, отбросив галлюцинации."""
+    parts: list[str] = []
+    for seg in segments:
+        text = str(getattr(seg, "text", "") or "").strip()
+        if not text:
+            continue
+        if not segment_is_speech(seg):
+            if logger is not None:
+                logger.info(
+                    "STT: сегмент отфильтрован (no_speech_prob=%.2f, avg_logprob=%.2f, compression=%.2f): «%s»",
+                    float(getattr(seg, "no_speech_prob", 0.0) or 0.0),
+                    float(getattr(seg, "avg_logprob", 0.0) or 0.0),
+                    float(getattr(seg, "compression_ratio", 0.0) or 0.0),
+                    text,
+                )
+            continue
+        if is_hallucination_text(text):
+            if logger is not None:
+                logger.info("STT: отфильтрована галлюцинация: «%s»", text)
+            continue
+        parts.append(text)
+    return " ".join(" ".join(parts).split())
 
 
 class FasterWhisperStt:
@@ -129,8 +225,8 @@ class FasterWhisperStt:
                     initial_prompt=self._cfg.initial_prompt or None,
                     without_timestamps=True,
                 )
-                text = " ".join(seg.text.strip() for seg in segments).strip()
-            return " ".join(text.split())
+                text = collect_speech_text(segments, self._log)
+            return text
         except SttError:
             raise
         except Exception as exc:  # noqa: BLE001

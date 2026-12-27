@@ -88,6 +88,8 @@ class VadConfig(_Section):
     preroll_discard_ms: int = Field(default=200, ge=0, le=2_000)  # FR-1.10
     no_speech_timeout_ms: int = Field(default=5_000, ge=500, le=60_000)
     energy_threshold: float = Field(default=0.02, gt=0)  # RMS для engine="energy"
+    # Анти-галлюцинации STT: фрагменты с RMS ниже порога не отправляются в Whisper (0 — выключить)
+    min_rms: float = Field(default=0.002, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _check(self) -> "VadConfig":
@@ -190,6 +192,8 @@ class SessionConfig(_Section):
     # FR-4.15: окно продолжения после озвученного ответа — сколько секунд ждать начала речи без кодового слова.
     # 0 — выключено; таймер идёт до начала речи, затем запись как обычно (D-038).
     follow_up_s: float = Field(default=4.0, ge=0.0, le=30.0)
+    # Пауза после окончания озвучки перед открытием окна продолжения: не ловим хвост эха/буфера плеера
+    follow_up_guard_ms: int = Field(default=250, ge=0, le=2_000)
 
 
 class TtsConfig(_Section):

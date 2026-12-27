@@ -4,4 +4,4 @@
 → DeepSeek API (текст) → Silero TTS (локально) → воспроизведение.
 """
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"

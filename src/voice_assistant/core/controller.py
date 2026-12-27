@@ -26,7 +26,7 @@ from ..commands import CommandMatcher, clean_command_text, wake_word_match
 from ..config import Config, ConfigBox, restart_required_changes, split_restart_changes
 from ..llm import LlmError
 from ..sessions import SessionManager
-from ..stt import SttError
+from ..stt import SttError, is_hallucination_text, is_silent_audio
 from ..textnorm import normalize_for_tts
 from ..wake.factory import effective_wake_engine, expand_wake_phrases, wake_alias_map
 from .recorder import CommandRecorder, RecorderEvent
@@ -295,9 +295,22 @@ class Controller:
                 self._log.error("Не удалось возобновить захват микрофона: %s", exc)
 
     async def transcribe(self, audio: np.ndarray) -> str:
-        """Распознать фрагмент 16 кГц моно — общая точка для команд, отбоя и пробы микрофона."""
+        """Распознать фрагмент 16 кГц моно — общая точка для команд, отбоя и пробы микрофона.
+
+        Тишина/тихий шум не отправляются в Whisper, а типовые «субтитровые» галлюцинации
+        на выходе отбрасываются (иначе бот отвечает на «Продолжение следует…» в тишине).
+        """
+        min_rms = self.cfg.vad.min_rms
+        if is_silent_audio(audio, min_rms):
+            self._log.info("STT пропущен: слишком тихо (RMS ниже %.4f)", min_rms)
+            return ""
         async with self._stt_lock:
-            return await asyncio.to_thread(self._stt.transcribe, audio)
+            text = await asyncio.to_thread(self._stt.transcribe, audio)
+        text = (text or "").strip()
+        if is_hallucination_text(text):
+            self._log.info("STT: отфильтрована галлюцинация: «%s»", text)
+            return ""
+        return text
 
     # --- основной цикл ---
 
@@ -653,7 +666,7 @@ class Controller:
                 record["error"] = str(exc)
                 self._log.warning("STT-активация: ошибка распознавания: %s", exc)
                 return
-            record["text"] = text
+            record["text"] = text or None
             if not text:
                 return
             self._log.info("STT-активация: услышал «%s»", text)
@@ -694,6 +707,11 @@ class Controller:
             timings["t_stt_done"] = t_stt
             text = (text or "").strip()
             self._log.info("STT (%.2f с): «%s»", t_stt - t0, text)
+            if not text:
+                # тишина/шум/отфильтрованная галлюцинация: молча возвращаемся в ожидание,
+                # без блипа отбоя, без сообщения в сессию и без вызова LLM (и без окна продолжения)
+                self._log.info("STT не распознал речь — возвращаюсь в ожидание")
+                return
             await self._apply_command_text(text, timings)
         except asyncio.CancelledError:
             self._log.info("Обработка команды отменена")
@@ -855,9 +873,6 @@ class Controller:
                 self._sessions.add_assistant(answer)
             timings["t_done"] = self._clock()
             self._log_latency(timings, first_token)
-            # FR-4.15: после озвученного ответа откроем окно продолжения (см. _finish_command_task)
-            if spoken_any:
-                self._follow_up_pending = True
         except asyncio.CancelledError:
             synth_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -874,6 +889,14 @@ class Controller:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await synth_task
             raise
+        # FR-4.15: после озвученного ответа откроем окно продолжения (см. _finish_command_task).
+        # Небольшая пауза-«guard»: wait_idle() возвращается, когда последний блок уже записан в поток,
+        # но звук ещё доигрывает в буфере/комнате — иначе микрофон ловит хвост ответа как «вопрос».
+        if spoken_any:
+            guard_ms = self.cfg.session.follow_up_guard_ms
+            if self.cfg.session.follow_up_s > 0 and guard_ms > 0:
+                await asyncio.sleep(guard_ms / 1000.0)
+            self._follow_up_pending = True
 
     def _log_latency(self, timings: dict[str, float], t_first_token: float | None) -> None:
         te = timings.get("t_speech_end")

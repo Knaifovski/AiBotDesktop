@@ -307,3 +307,48 @@ async def test_stt_wake_abort_by_stop_word_during_speaking():
         assert h.player.stop_calls >= 1
         assert h.sessions.current.messages[-1].role == "assistant"
         assert h.sessions.current.messages[-1].partial is True
+
+
+async def test_stt_wake_hallucination_is_ignored():
+    h = Harness(
+        cfg=_stt_wake_cfg(),
+        null_wake=True,
+        stt_script=["Продолжение следует..."],
+        llm_script=["не должно"],
+    )
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(lambda: len(h.stt.calls) == 1, msg="stt evaluated")
+        await h.settle(40)
+        assert h.controller.state == State.IDLE
+        assert h.llm.calls == []
+        assert h.sessions.current.messages == []
+        assert State.LISTENING not in h.states_log
+        # галлюцинация не попадает в «Услышано» панели
+        lw = h.controller.last_wake
+        assert lw is not None
+        assert lw["ok"] is False and lw["matched"] is None
+        assert lw["text"] is None
+
+
+async def test_abort_check_hallucination_does_not_interrupt():
+    # галлюцинация в окне проверки отбоя не должна выглядеть как стоп-слово
+    h = Harness(
+        cfg=_stt_wake_cfg(),
+        null_wake=True,
+        stt_script=["Саша, какая погода?", "Субтитры сделал DimaTorzok"],
+        llm_script=["Солнечно. ", "Плюс двадцать."],
+        block_player=True,
+    )
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(
+            lambda: h.controller.state == State.SPEAKING and len(h.player.enqueued) >= 3,
+            msg="speaking",
+        )
+        h.push(*([SPEECH] * 8))
+        await h.wait_for(lambda: len(h.stt.calls) == 2, msg="abort check finished")
+        await h.settle(30)
+        assert h.controller.state == State.SPEAKING
+        assert State.ABORTING not in h.states_log
+        h.player.unblock()
