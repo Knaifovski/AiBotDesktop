@@ -32,6 +32,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 def _cmd_check_config(args: argparse.Namespace) -> int:
     from .config import load_config, resolve_api_key
+    from .wake.factory import effective_wake_engine, missing_wake_models
 
     try:
         cfg = load_config(args.config)
@@ -41,17 +42,19 @@ def _cmd_check_config(args: argparse.Namespace) -> int:
     path = Path(args.config)
     print(f"Конфигурация: {'OK' if path.exists() else 'файл не найден — используются значения по умолчанию'}"
           f" ({path if path.exists() else 'defaults'})")
-    print(f"  wake.engine={cfg.wake.engine}, слова: {', '.join(f'{w.phrase} ({w.threshold})' for w in cfg.wake.words)}")
+    effective = effective_wake_engine(cfg.wake)
+    fallback_note = f", фактически {effective} (моделей нет → авто-фолбэк на распознавание речи)" if effective != cfg.wake.engine else ""
+    print(f"  wake.engine={cfg.wake.engine}{fallback_note}, слова: {', '.join(f'{w.phrase} ({w.threshold})' for w in cfg.wake.words)}")
     print(f"  stt: model={cfg.stt.model}, device={cfg.stt.device}")
     print(f"  llm: base_url={cfg.llm.base_url}, model={cfg.llm.model}, ключ={'задан' if resolve_api_key(cfg.llm) else 'НЕ ЗАДАН'}")
     print(f"  tts: {cfg.tts.model}, speaker={cfg.tts.speaker}, speed={cfg.tts.speed}")
     print(f"  audio: in={cfg.audio.input_device!r}, out={cfg.audio.output_device!r}")
     print(f"  session.idle_timeout_min={cfg.session.idle_timeout_min}, echo_mode={cfg.app.echo_mode}")
     if cfg.wake.engine == "openwakeword":
-        missing = [w.model or f"{w.phrase.lower()}.onnx" for w in cfg.wake.words
-                   if not (Path(cfg.wake.model_dir) / (w.model or f"{w.phrase.lower()}.onnx")).exists()]
+        missing = missing_wake_models(cfg.wake)
         if missing:
-            print(f"  ВНИМАНИЕ: не найдены модели кодовых слов в {cfg.wake.model_dir}: {', '.join(missing)}")
+            print(f"  ВНИМАНИЕ: не найдены модели кодовых слов в {cfg.wake.model_dir}: {', '.join(missing)}"
+                  + (" — активация будет через распознавание речи (STT)" if effective == "stt" else ""))
     return 0
 
 

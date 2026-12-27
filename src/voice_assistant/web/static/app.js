@@ -362,6 +362,10 @@ function renderHeroMeta(s) {
   }
   if (s.stt_device) parts.push(['sparkles', `STT: ${s.stt_device === 'cuda' ? 'GPU' : 'CPU'}`]);
   if (s.echo_mode) parts.push(['info', 'Режим «эхо»']);
+  const lw = s.last_wake && s.last_wake.at && (Date.now() / 1000 - s.last_wake.at) < 120 ? s.last_wake : null;
+  if (lw && lw.error) parts.push(['alert', `Активация: ошибка — ${lw.error}`]);
+  else if (lw && lw.ok) parts.push(['check', `Активация: «${lw.text}» → ${lw.canonical || lw.matched}`]);
+  else if (lw && lw.text) parts.push(['wave', `Услышано: «${lw.text}» — не кодовое слово`]);
   const sig = JSON.stringify(parts);
   if (sig === app.metaSig) return;
   app.metaSig = sig;
@@ -388,7 +392,12 @@ function renderBanners(s) {
     items.push({ cls: 'error', ic: 'alert', html: 'API-ключ ИИ-модели не задан — ассистент не сможет отвечать.', btn: 'Указать ключ', tab: 'llm' });
   }
   const missing = s.wake_models_missing || [];
-  if (s.wake_engine === 'openwakeword' && missing.length) {
+  if (s.wake_stt_fallback) {
+    items.push({
+      cls: 'info', ic: 'info', tab: 'commands', btn: 'Подробнее',
+      html: 'Модели кодовых слов не найдены — активация голосом работает через распознавание речи (STT). Чтобы перейти на лёгкий детектор openWakeWord, обучи модели (docs/wake-word-training.md).',
+    });
+  } else if (s.wake_engine === 'openwakeword' && missing.length) {
     items.push({
       cls: 'info', ic: 'info', tab: 'commands', btn: 'Подробнее',
       html: `Модели кодовых слов не найдены: <b>${esc(missing.join(', '))}</b>. Пока можно нажимать «Сказать» или горячую клавишу — или включить активацию через распознавание речи (движок <b>stt</b>) на вкладке «Команды» → «Для продвинутых».`,
@@ -805,6 +814,7 @@ function wakeWordsPatch() {
     model: row.querySelector('.w-model').value.trim(),
     threshold: Number(row.querySelector('.w-thr').value),
     primary: old[i] ? !!old[i].primary : false,
+    aliases: old[i] && Array.isArray(old[i].aliases) ? old[i].aliases : [],
   }));
   return { wake: { engine: $('wake-engine').value, model_dir: $('wake-model-dir').value.trim(), words } };
 }

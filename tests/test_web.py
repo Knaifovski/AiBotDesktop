@@ -61,6 +61,7 @@ async def test_auth_token_cookie_and_header(tmp_path):
             r = await client.get("/?token=secret")
             assert r.status_code == 200
             assert "Нейросаня" in r.text
+            assert r.headers.get("cache-control") == "no-cache"
             # cookie установлена → API доступен без заголовка
             assert (await client.get("/api/state")).status_code == 200
         async with httpx.AsyncClient(
@@ -106,15 +107,30 @@ async def test_state_payload_reflects_session(tmp_path):
             assert set(data["wake_models_missing"]) == {"neyrosanya.onnx", "sasha.onnx", "sanek.onnx"}
             assert data["config_path"].endswith("config.toml")
             # данные для дружелюбного UI: устройство STT, тайминги ответа, горячие клавиши
-            assert data["wake_engine"] == "openwakeword"
+            assert data["wake_engine"] == "none"
+            assert data["wake_engine_configured"] == "none"
+            assert data["wake_stt_fallback"] is False
             assert data["audio_devices"] == {"input": "default", "output": "default"}
             assert data["stt_device"] is None
             assert data["audio_error"] is None
+            assert data["last_wake"] is None
             assert data["hotkeys"]["listen"] == "<ctrl>+<alt>+<space>"
             assert data["hotkeys"]["enabled"] is False
             assert data["last_turn"] is not None
             assert set(data["last_turn"]) == {"stt_ms", "first_token_ms", "tts_first_audio_ms", "first_audio_ms", "total_ms"}
             assert all(v is None or isinstance(v, int) for v in data["last_turn"].values())
+
+
+async def test_state_reports_stt_fallback_when_wake_models_missing(tmp_path):
+    # движок openwakeword, но моделей нет → фактически работает stt (чтобы голосовая активация работала сразу)
+    h = Harness(cfg=web_cfg(tmp_path, wake={"engine": "openwakeword"}))
+    ui = make_ui(h.controller, tmp_path)
+    async with h, make_client(ui) as client:
+        data = (await client.get("/api/state")).json()
+        assert data["wake_engine"] == "stt"
+        assert data["wake_engine_configured"] == "openwakeword"
+        assert data["wake_stt_fallback"] is True
+        assert set(data["wake_models_missing"]) == {"neyrosanya.onnx", "sasha.onnx", "sanek.onnx"}
 
 
 async def test_devices_endpoint_groups_inputs_and_outputs(tmp_path):

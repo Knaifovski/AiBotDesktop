@@ -163,7 +163,7 @@ def make_cfg(**sections: dict[str, Any]) -> Config:
             "no_speech_timeout_ms": 1000,
             "threshold": 0.5,
         },
-        "wake": {"abort_check_window_ms": 640, "hit_cooldown_s": 0.0},
+        "wake": {"engine": "none", "abort_check_window_ms": 640, "hit_cooldown_s": 0.0},
         "tts": {"min_chunk_chars": 15, "max_chunk_chars": 120},
         "session": {"persist_history": False, "restore_last_session": False},
         "hotkeys": {"enabled": False},

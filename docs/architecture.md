@@ -44,12 +44,12 @@
 | `audio/wav.py` | чтение/запись WAV 16-бит PCM |
 | `vad.py` | `SileroVad` (onnxruntime, окна 512 сэмплов), `EnergyVad`, `create_vad` с деградацией |
 | `core/recorder.py` | `CommandRecorder`: преролл, min_speech, тишина → DONE, лимит длительности, no-speech таймаут; обрезка ведущей/хвостовой тишины |
-| `core/stt_wake.py` | `SttWakeCapture` для `wake.engine = "stt"` (FR-1.12): VAD копит пре-ролл, собирает окно фразы (тишина `stt_silence_ms` / максимум `stt_max_window_s`), отбрасывает слишком короткий шум; контроллер распознаёт окно через `transcribe()` и ищет кодовое слово `wake_word_match` (согласный скелет + нечёткое сравнение) |
+| `core/stt_wake.py` | `SttWakeCapture` для `wake.engine = "stt"` и авто-фолбэка `openwakeword` → `stt` (FR-1.12, D-035): VAD копит пре-ролл, собирает окно фразы (тишина `stt_silence_ms` / максимум `stt_max_window_s`), отбрасывает слишком короткий шум, логирует окно на DEBUG; контроллер распознаёт окно через `transcribe()` и ищет кодовое слово `wake_word_match` (согласный скелет + нечёткое сравнение, алиасы `wake.words[].aliases`) |
 | `core/state.py` | `State` (idle/listening/processing/speaking/aborting/muted), русские подписи, `StateTracker` с логом и слушателями |
 | `core/controller.py` | FSM и оркестрация: обработка кадров, отбой, запись, STT/LLM/TTS-конвейер, историей через `SessionManager`, латентность, UI-события, hot-reload |
 | `wake/base.py` | `WakeHit`, `WakeEngine` (протокол), `NullWakeEngine` |
 | `wake/openwakeword_engine.py` | `OpenWakeWordEngine`: ONNX-модели из `wake.model_dir`, порог на слово, кулдаун, `apply_thresholds` |
-| `wake/factory.py` | выбор движка, безопасная деградация до `NullWakeEngine` |
+| `wake/factory.py` | выбор движка (`effective_wake_engine`): `openwakeword` без единой модели кодовых слов → `stt` (авто-фолбэк, D-035, предупреждение в лог); `missing_wake_models`, `expand_wake_phrases`/`wake_alias_map` (алиасы слов); безопасная деградация до `NullWakeEngine` |
 | `stt.py` | `FasterWhisperStt` (ленивая загрузка, auto cuda→cpu, `SttError`) |
 | `llm.py` | `LlmClient` (AsyncOpenAI, стриминг, ретраи, маппинг ошибок в `LlmError(kind)`) |
 | `sessions.py` | `SessionManager`, `Session`, `Message`, `JsonlSessionStore`, `NullSessionStore`, обрезка контекста, таймаут |
@@ -210,9 +210,11 @@ Starlette-приложение WebUI (тот же asyncio-цикл, что и Co
   Статика (`/static/app.js`, `/static/style.css`) секретов не содержит и отдаётся без токена.
 - **Опрос состояния.** `app.js` раз в 800 мс дергает `/api/state` и перерисовывает главную, баннеры, мастер
   настройки и чат; SSE/WebSocket не используются (D-027). Вкладка «Логи» опрашивает `/api/logs` раз в 1.5 с.
-  В ответе `/api/state`, кроме состояния и сессии: `api_key`, `wake_models_missing`, `wake_engine`,
-  `audio_devices`, `stt_device`, `last_turn` (мс: `stt_ms`, `first_token_ms`, `tts_first_audio_ms`,
-  `first_audio_ms`, `total_ms`), `hotkeys`.
+  В ответе `/api/state`, кроме состояния и сессии: `api_key`, `wake_models_missing`, `wake_engine` (фактический
+  движок с учётом авто-фолбэка), `wake_engine_configured`, `wake_stt_fallback`, `last_wake` (последняя попытка
+  STT-активации: `text`, `matched`, `canonical`, `remainder`, `ok`, `error`, `at`), `audio_devices`, `stt_device`,
+  `last_turn` (мс: `stt_ms`, `first_token_ms`, `tts_first_audio_ms`, `first_audio_ms`, `total_ms`), `hotkeys`.
+  `index.html` отдаётся с `Cache-Control: no-cache`, чтобы панель не залипала после обновления.
 - **Фронтенд (v0.3.0, D-029).** Вкладки: Главная (статус-орб, кнопки «Сказать»/«Пауза»/«Отбой»/«Новый
   разговор», чипы латентности, мастер «Быстрая настройка», чат, шпаргалка), Звук, Голос, ИИ-модель, Команды,
   Настройки, Логи, Для продвинутых (TOML). Технические параметры свёрнуты в `<details>`; тема — светлая/тёмная
@@ -275,7 +277,7 @@ Starlette-приложение WebUI (тот же asyncio-цикл, что и Co
 | прочие ошибки LLM | `errors.llm` |
 | ошибка STT | `errors.stt` |
 | ошибка TTS (первый сегмент) | блип отбоя + лог + текст в историю |
-| нет моделей KWS / пакета | `NullWakeEngine`, ошибка в лог, приложение работает |
+| нет моделей KWS / пакета | если `wake.engine = "openwakeword"` и нет ни одной модели — авто-фолбэк на активацию через STT (предупреждение в лог); иначе `NullWakeEngine`, ошибка в лог, приложение работает |
 | нет Silero VAD / torch | energy VAD с предупреждением |
 | нет sounddevice/PortAudio | ошибка при старте с подсказкой |
 | нет pystray/pynput | предупреждение, headless-режим |

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from typing import Callable
 
@@ -19,10 +20,17 @@ from ..vad import VadEngine
 class SttWakeCapture:
     """VAD → окно фразы активации (пре-ролл + речь + тишина)."""
 
-    def __init__(self, vad: VadEngine, get_cfg: Callable[[], Config], frame_ms: int = 80) -> None:
+    def __init__(
+        self,
+        vad: VadEngine,
+        get_cfg: Callable[[], Config],
+        frame_ms: int = 80,
+        logger: logging.Logger | None = None,
+    ) -> None:
         self._vad = vad
         self._get_cfg = get_cfg
         self._frame_ms = frame_ms
+        self._log = logger or logging.getLogger(__name__)
         self._pre: deque[np.ndarray] = deque(maxlen=4)
         self._capturing = False
         self._buf: list[np.ndarray] = []
@@ -75,6 +83,12 @@ class SttWakeCapture:
             self._window_ms = len(self._buf) * self._frame_ms
             self._speech_ms = self._frame_ms
             self._silence_ms = 0
+            self._log.debug(
+                "STT-активация: VAD поймал речь (prob %.2f, порог %.2f), коплю окно (пре-ролл %d мс)",
+                prob,
+                threshold,
+                (len(self._buf) - 1) * self._frame_ms,
+            )
             return None
 
         self._buf.append(frame)
@@ -87,6 +101,9 @@ class SttWakeCapture:
 
         # слишком короткий звук (щелчок/кашель) — выбрасываем окно, не гоняем в STT
         if self._speech_ms < self.min_speech_ms and self._silence_ms >= silence_limit_ms:
+            self._log.debug(
+                "STT-активация: слишком короткий звук (речь %d мс) — пропускаю", self._speech_ms
+            )
             self._drop_capture()
             self._vad.reset()
             return None
@@ -98,6 +115,12 @@ class SttWakeCapture:
 
         enough_speech = self._speech_ms >= self.min_speech_ms
         audio = np.concatenate(self._buf).astype(np.float32) if enough_speech else None
+        self._log.debug(
+            "STT-активация: окно закрыто (%s): %.2f с, речи %.2f с → в Whisper",
+            "по тишине" if done_by_silence else "по лимиту",
+            self._window_ms / 1000.0,
+            self._speech_ms / 1000.0,
+        )
         self._drop_capture()
         self._vad.reset()
         return audio

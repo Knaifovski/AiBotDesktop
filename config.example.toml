@@ -42,10 +42,11 @@ no_speech_timeout_ms = 5000        # если после кодового сло
 energy_threshold = 0.02            # RMS-порог для engine = "energy"
 
 [wake]                             # детектор кодового слова
-engine = "openwakeword"            # openwakeword | stt | none (перезапуск)
-                                   #   openwakeword — лёгкий детектор по ONNX-моделям слов (см. docs/wake-word-training.md)
+engine = "stt"                     # stt | openwakeword | none (перезапуск)
                                    #   stt — активация через локальное распознавание речи (Whisper), модели не нужны;
                                    #         понимает «Нера, Саня» → «Нейросаня», нужна видеокарта (GPU) для скорости
+                                   #   openwakeword — лёгкий детектор по ONNX-моделям слов (docs/wake-word-training.md);
+                                   #         если моделей нет — автоматически используется stt
 model_dir = "models/wake"          # папка с ONNX-моделями кодовых слов (перезапуск)
 hit_cooldown_s = 1.2               # антидребезг повторных срабатываний одного слова
 abort_check_window_ms = 1000       # сколько слушать после кодового слова для проверки отбоя
@@ -59,6 +60,7 @@ phrase = "Нейросаня"               # основное
 model = "neyrosanya.onnx"          # файл в wake.model_dir (перезапуск при смене)
 threshold = 0.5
 primary = true
+aliases = []                       # варианты написания для активации через STT, напр. ["Нера Саня", "Ниросания"]
 
 [[wake.words]]
 phrase = "Саша"                    # вторичное: выше порог, чтобы реже срабатывало
@@ -76,7 +78,7 @@ device = "auto"                    # auto | cuda | cpu (FR-3.5, FR-3.6: auto →
 compute_type = "auto"              # auto → float16 на cuda, int8 на cpu
 language = "ru"                    # только русский (FR-3.2)
 beam_size = 5
-initial_prompt = ""                # можно указать "Нейросаня." — подсказка декодеру
+initial_prompt = "Нейросаня."       # подсказка декодеру: Whisper чаще пишет слово целиком
 cpu_fallback = true
 
 [llm]                              # DeepSeek или любой OpenAI-совместимый endpoint (FR-4)

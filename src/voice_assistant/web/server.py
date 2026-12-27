@@ -45,6 +45,7 @@ from ..config import (
 from ..core.state import State, state_label
 from ..llm import LlmError
 from ..stt import SttError
+from ..wake.factory import effective_wake_engine
 from .audio_probe import compute_levels, play_on_device, probe_microphone, read_log_tail
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -172,7 +173,8 @@ class WebUI:
         if not self._is_authorized(request):
             return HTMLResponse(_UNAUTHORIZED_HTML, status_code=401)
         html = (_STATIC_DIR / "index.html").read_text(encoding="utf-8")
-        resp = HTMLResponse(html)
+        # no-cache: после обновления приложения панель не должна залипать со старым HTML/списком движков
+        resp = HTMLResponse(html, headers={"Cache-Control": "no-cache"})
         if q is not None and request.cookies.get(_TOKEN_COOKIE) != self.token:
             resp.set_cookie(_TOKEN_COOKIE, self.token, max_age=_TOKEN_MAX_AGE, httponly=True, samesite="lax", path="/")
         return resp
@@ -216,6 +218,7 @@ class WebUI:
         cfg = c.cfg
         session = c.sessions.current
         messages = session.messages if session is not None else []
+        wake_effective = effective_wake_engine(cfg.wake)
         payload = {
             "ok": True,
             "state": c.state.value,
@@ -229,9 +232,12 @@ class WebUI:
             },
             "api_key": self._api_key_info(cfg),
             "wake_models_missing": [w["model"] for w in self._wake_models_status(cfg) if not w["exists"]],
-            "wake_engine": cfg.wake.engine,
+            "wake_engine": wake_effective,  # фактический движок (с учётом авто-фолбэка openwakeword → stt)
+            "wake_engine_configured": cfg.wake.engine,
+            "wake_stt_fallback": cfg.wake.engine == "openwakeword" and wake_effective == "stt",
             "audio_devices": {"input": cfg.audio.input_device, "output": cfg.audio.output_device},
             "audio_error": getattr(c, "audio_error", None),
+            "last_wake": getattr(c, "last_wake", None),
             "echo_mode": cfg.app.echo_mode,
             "stt_device": getattr(c.stt, "device_used", None),
             "last_turn": getattr(c, "last_turn", None),

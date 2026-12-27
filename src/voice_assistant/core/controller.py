@@ -28,6 +28,7 @@ from ..llm import LlmError
 from ..sessions import SessionManager
 from ..stt import SttError
 from ..textnorm import normalize_for_tts
+from ..wake.factory import effective_wake_engine, expand_wake_phrases, wake_alias_map
 from .recorder import CommandRecorder, RecorderEvent
 from .state import State, StateTracker, state_label
 from .stt_wake import SttWakeCapture
@@ -108,7 +109,9 @@ class Controller:
         self._sessions = sessions or SessionManager(cfg.session, logger=self._log)
         self._clock = clock or time.monotonic
         self.states = StateTracker(self._log)
-        self._wake_phrases = [w.phrase for w in cfg.wake.words]
+        self._wake_engine = effective_wake_engine(cfg.wake)
+        self._wake_phrases = expand_wake_phrases(cfg.wake)
+        self._wake_alias_map = wake_alias_map(cfg.wake)
 
         self._ui_events: asyncio.Queue[str] = asyncio.Queue()
         self._stop_event = asyncio.Event()
@@ -124,11 +127,16 @@ class Controller:
         self.last_turn: dict[str, int | None] | None = None
         # ошибка открытия/переоткрытия микрофона (показывается в панели, не роняет приложение)
         self.audio_error: str | None = None
-        # FR-1.12: активация через локальный STT — захват окна фразы в ожидании (только при wake.engine = "stt")
+        # FR-1.12: активация через локальный STT — захват окна фразы в ожидании.
+        # Движок фактический: openwakeword без моделей автоматически превращается в stt (D-035).
         self._stt_wake: SttWakeCapture | None = (
-            SttWakeCapture(vad, self._box.get, frame_ms=FRAME_MS) if cfg.wake.engine == "stt" else None
+            SttWakeCapture(vad, self._box.get, frame_ms=FRAME_MS, logger=self._log)
+            if self._wake_engine == "stt"
+            else None
         )
         self._stt_wake_busy = False
+        # последняя попытка STT-активации (для диагностики в панели): что услышали, совпало ли
+        self.last_wake: dict[str, Any] | None = None
 
     # --- доступ к состоянию ---
 
@@ -191,7 +199,8 @@ class Controller:
         self._box.set(new_cfg)
         self._matcher.update(new_cfg.commands)
         self._wake.apply_thresholds(new_cfg.wake.words)
-        self._wake_phrases = [w.phrase for w in new_cfg.wake.words]
+        self._wake_phrases = expand_wake_phrases(new_cfg.wake)
+        self._wake_alias_map = wake_alias_map(new_cfg.wake)
         self._sessions.update_config(new_cfg.session)
         logging.getLogger().setLevel(new_cfg.app.log_level)
         soft, hard = split_restart_changes(restart_required_changes(old, new_cfg))
@@ -575,12 +584,24 @@ class Controller:
     async def _evaluate_stt_wake(self, audio: np.ndarray) -> None:
         """FR-1.12: окно из ожидания → STT → нечёткий поиск кодового слова → активация или сразу команда."""
         self._stt_wake_busy = True
+        record: dict[str, Any] = {
+            "at": time.time(),
+            "text": None,
+            "matched": None,
+            "canonical": None,
+            "remainder": "",
+            "ok": False,
+            "error": None,
+        }
+        self.last_wake = record
         try:
             try:
                 text = (await self.transcribe(audio) or "").strip()
             except SttError as exc:
+                record["error"] = str(exc)
                 self._log.warning("STT-активация: ошибка распознавания: %s", exc)
                 return
+            record["text"] = text
             if not text:
                 return
             self._log.info("STT-активация: услышал «%s»", text)
@@ -591,7 +612,9 @@ class Controller:
                 return
             if self.state != State.IDLE:
                 return
-            self._log.info("Кодовое слово (STT): «%s» ← «%s»", phrase, text)
+            canonical = self._wake_alias_map.get(phrase, phrase)
+            record.update({"matched": phrase, "canonical": canonical, "remainder": remainder, "ok": True})
+            self._log.info("Кодовое слово (STT): «%s» ← «%s»", canonical, text)
             rest = remainder.strip(" ,.!?:;-—–…")
             if rest:
                 self._log.info("Команда вместе с кодовым словом: «%s»", remainder)

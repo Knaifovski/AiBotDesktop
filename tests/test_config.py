@@ -21,10 +21,13 @@ from voice_assistant.config import (
 
 def test_defaults_when_file_missing(tmp_path):
     cfg = load_config(tmp_path / "nope.toml")
-    assert cfg.wake.engine == "openwakeword"
+    # с v0.4.1 движок по умолчанию — stt (активация через распознавание речи, без обучения моделей)
+    assert cfg.wake.engine == "stt"
     assert [w.phrase for w in cfg.wake.words] == ["Нейросаня", "Саша", "Санек"]
+    assert cfg.wake.words[0].aliases == []
     assert cfg.wake.words[0].threshold < cfg.wake.words[1].threshold
     assert cfg.stt.language == "ru"
+    assert cfg.stt.initial_prompt == "Нейросаня."
     assert cfg.llm.model == "deepseek-chat"
     assert cfg.commands.allow_bare_stop is False
     assert cfg.tts.speaker == "xenia"

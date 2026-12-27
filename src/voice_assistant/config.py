@@ -97,6 +97,9 @@ class WakeWordConfig(_Section):
     model: str = ""  # имя файла модели в wake.model_dir; пусто — <phrase>.onnx
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     primary: bool = False
+    # Дополнительные варианты написания для активации через STT (wake.engine = "stt", D-035):
+    # например ["Нера Саня", "Ниросания"] — если Whisper слышит слово нестандартно.
+    aliases: list[str] = Field(default_factory=list)
 
 
 def _default_wake_words() -> list[WakeWordConfig]:
@@ -108,7 +111,9 @@ def _default_wake_words() -> list[WakeWordConfig]:
 
 
 class WakeConfig(_Section):
-    engine: Literal["openwakeword", "stt", "none"] = "openwakeword"
+    # По умолчанию — активация через локальное распознавание речи (работает без обучения моделей, D-034/D-035).
+    # openwakeword — лёгкий детектор по ONNX-моделям; если моделей нет, автоматически используется stt.
+    engine: Literal["openwakeword", "stt", "none"] = "stt"
     model_dir: str = "models/wake"
     words: list[WakeWordConfig] = Field(default_factory=_default_wake_words)
     hit_cooldown_s: float = Field(default=1.2, ge=0.0, le=10.0)  # антидребезг повторных срабатываний
@@ -138,7 +143,7 @@ class SttConfig(_Section):
     compute_type: str = "auto"  # auto | float16 | int8 | int8_float16 | float32
     language: str = "ru"  # FR-3.2: только русский
     beam_size: int = Field(default=5, ge=1, le=10)
-    initial_prompt: str = ""  # подсказка декодеру (например, «Нейросаня»)
+    initial_prompt: str = "Нейросаня."  # подсказка декодеру: Whisper чаще пишет «Нейросаня» целиком
     cpu_fallback: bool = True
 
     @field_validator("language")

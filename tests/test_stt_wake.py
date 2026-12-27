@@ -188,9 +188,71 @@ async def test_stt_wake_ignores_speech_without_wake_word():
         assert h.sessions.current.messages == []
         assert h.llm.calls == []
         assert State.LISTENING not in h.states_log
+        # диагностика для панели: что услышали и что не совпало
+        lw = h.controller.last_wake
+        assert lw is not None
+        assert lw["ok"] is False and lw["matched"] is None
+        assert lw["text"] == "просто разговор ни о чём"
+        assert lw["error"] is None
         # после «не-активации» ожидание продолжает работать: следующая фраза с кодовым словом срабатывает
         h.push(*_wake_window_frames())
         await h.wait_for(lambda: len(h.stt.calls) == 2, msg="second evaluation")
+
+
+def _fallback_cfg():
+    # как в старом config.toml: движок openwakeword, а моделей нет → должен включиться STT-режим
+    return make_cfg(wake={"engine": "openwakeword", "stt_preroll_ms": 160, "stt_silence_ms": 240, "stt_max_window_s": 5.0})
+
+
+async def test_openwakeword_without_models_falls_back_to_stt():
+    h = Harness(cfg=_fallback_cfg(), null_wake=True, stt_script=["Нера, Саня, какая погода?"], llm_script=["Солнечно."])
+    async with h:
+        assert h.controller._stt_wake is not None  # noqa: SLF001 - фолбэк включил STT-активацию
+        h.push(*_wake_window_frames())
+        await h.wait_for(
+            lambda: h.controller.state == State.IDLE and len(h.sessions.current.messages) == 2,
+            msg="answer via stt fallback",
+        )
+        assert h.sessions.current.messages[0].content == "какая погода?"
+        lw = h.controller.last_wake
+        assert lw is not None and lw["ok"] is True
+        assert lw["matched"] == "Нейросаня" and lw["canonical"] == "Нейросаня"
+        assert lw["text"] == "Нера, Саня, какая погода?"
+        assert lw["remainder"] == "какая погода?"
+        assert lw["error"] is None
+
+
+async def test_stt_wake_alias_maps_to_canonical_phrase():
+    cfg = make_cfg(
+        wake={
+            "engine": "stt",
+            "stt_preroll_ms": 160,
+            "stt_silence_ms": 240,
+            "stt_max_window_s": 5.0,
+            "words": [
+                {
+                    "phrase": "Нейросаня",
+                    "model": "neyrosanya.onnx",
+                    "threshold": 0.5,
+                    "primary": True,
+                    "aliases": ["Санечка", "Неросаня"],
+                }
+            ],
+        }
+    )
+    h = Harness(cfg=cfg, null_wake=True, stt_script=["Санечка, какая погода?"], llm_script=["Солнечно."])
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(
+            lambda: h.controller.state == State.IDLE and len(h.sessions.current.messages) == 2,
+            msg="alias activation",
+        )
+        assert h.sessions.current.messages[0].content == "какая погода?"
+        lw = h.controller.last_wake
+        assert lw is not None and lw["ok"] is True
+        assert lw["matched"] == "Санечка"  # совпал алиас
+        assert lw["canonical"] == "Нейросаня"  # в логе/диагностике — основное слово
+        assert h.llm.calls[0][-1]["content"] == "какая погода?"
 
 
 async def test_stt_wake_abort_by_stop_word_during_speaking():
