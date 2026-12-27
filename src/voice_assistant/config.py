@@ -108,11 +108,17 @@ def _default_wake_words() -> list[WakeWordConfig]:
 
 
 class WakeConfig(_Section):
-    engine: Literal["openwakeword", "none"] = "openwakeword"
+    engine: Literal["openwakeword", "stt", "none"] = "openwakeword"
     model_dir: str = "models/wake"
     words: list[WakeWordConfig] = Field(default_factory=_default_wake_words)
     hit_cooldown_s: float = Field(default=1.2, ge=0.0, le=10.0)  # антидребезг повторных срабатываний
     abort_check_window_ms: int = Field(default=1000, ge=200, le=5_000)  # окно проверки команды отбоя
+    # Режим engine = "stt": активация через локальное распознавание речи (Whisper + нечёткое сравнение),
+    # модели кодовых слов не нужны (D-034).
+    stt_match_threshold: float = Field(default=0.82, ge=0.5, le=1.0)  # порог схожести «услышано ↔ кодовое слово»
+    stt_silence_ms: int = Field(default=400, ge=100, le=3_000)  # тишина, закрывающая окно фразы активации
+    stt_max_window_s: float = Field(default=3.0, ge=0.5, le=10.0)  # максимум длительности окна активации
+    stt_preroll_ms: int = Field(default=320, ge=0, le=2_000)  # сколько звука до начала речи захватить
 
     @field_validator("words")
     @classmethod

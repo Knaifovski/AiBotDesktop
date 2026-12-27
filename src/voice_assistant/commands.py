@@ -125,6 +125,82 @@ def clean_command_text(text: str, wake_phrases: list[str], threshold: float = 0.
     return strip_phrases(text, wake_phrases, threshold)
 
 
+# Короткие вводные слова, которые могут стоять перед кодовым словом: «Эй, Нейросаня, …»
+_WAKE_LEADING_FILLERS = {"эй", "слушай", "а", "ну", "окей", "ок", "привет"}
+
+
+def _plain_ratio(a: str, b: str) -> float:
+    """Схожесть склеенных строк без пробелов (без бонуса за подстроку: «Саня» ≠ «Нейросаня»)."""
+    if not a or not b:
+        return 0.0
+    if a == b:
+        return 1.0
+    return SequenceMatcher(None, a, b).ratio()
+
+
+_VOWELS_AND_SIGNS = frozenset("аеёиоуыэюяйьъ")
+
+
+def _consonant_skeleton(compact: str) -> str:
+    """Согласный скелет слова: «нейросаня» и «ниросания» → «нрсн» (устойчиво к гласным у Whisper)."""
+    return "".join(ch for ch in compact if ch not in _VOWELS_AND_SIGNS)
+
+
+def _wake_similarity(compact_phrase: str, window: str) -> float:
+    """Схожесть «услышано ↔ кодовое слово»: обычная + по согласному скелету (с весом 0.9).
+
+    «Нейросаня» ↔ «ниросания»: обычная 0.78, скелет «нрсн» = «нрсн» → 0.9.
+    Короткие слова («нейро», «саня», «саша») скелет не вытягивает: для него нужны ≥ 3 согласных.
+    """
+    plain = _plain_ratio(compact_phrase, window)
+    sk_phrase, sk_window = _consonant_skeleton(compact_phrase), _consonant_skeleton(window)
+    if len(sk_phrase) >= 3 and len(sk_window) >= 3:
+        return max(plain, 0.9 * SequenceMatcher(None, sk_phrase, sk_window).ratio())
+    return plain
+
+
+def wake_word_match(text: str, wake_phrases: list[str], threshold: float = 0.82) -> tuple[str | None, str]:
+    """Найти кодовое слово в начале распознанной фразы (для активации через STT, FR-1.12).
+
+    Сравнение нечёткое по склеенным словам: «Нера, Саня» ↔ «Нейросаня» ≈ 0.94, «Нейра, Саня» ≈ 0.89,
+    а «Саня» ↔ «Нейросаня» ≈ 0.62 — само по себе имя не сработает. Допускается вводное слово перед
+    кодовым («Эй, Нейросаня, …»), но не произвольный текст перед ним.
+
+    Возвращает (кодовое слово | None, остаток фразы — готовую команду).
+    """
+    tokens = text.split()
+    if not tokens or not wake_phrases:
+        return None, text
+    norm = [_norm_token(t) for t in tokens]
+    compact_phrases = []
+    for phrase in wake_phrases:
+        compact = normalize_text(phrase).replace(" ", "")
+        if compact:
+            compact_phrases.append((phrase, compact))
+    if not compact_phrases:
+        return None, text
+    best: tuple[float, str, int, int] | None = None
+    for start in range(0, min(3, len(tokens))):
+        if start > 0 and any(norm[i] not in _WAKE_LEADING_FILLERS for i in range(start)):
+            break
+        for k in range(1, 4):
+            if start + k > len(tokens):
+                break
+            window = "".join(norm[start : start + k])
+            if not window:
+                continue
+            for phrase, compact in compact_phrases:
+                ratio = _wake_similarity(compact, window)
+                if ratio >= threshold and (best is None or ratio > best[0]):
+                    best = (ratio, phrase, start, k)
+    if best is None:
+        return None, text
+    _, phrase, start, k = best
+    # перед кодовым словом могут быть только вводные слова («Эй, …») — в команду они не идут
+    rest = " ".join(tokens[start + k :]).strip()
+    return phrase, rest
+
+
 class CommandMatcher:
     """Сопоставление распознанного текста со списками команд из конфига."""
 

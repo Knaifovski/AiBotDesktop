@@ -44,6 +44,7 @@
 | `audio/wav.py` | чтение/запись WAV 16-бит PCM |
 | `vad.py` | `SileroVad` (onnxruntime, окна 512 сэмплов), `EnergyVad`, `create_vad` с деградацией |
 | `core/recorder.py` | `CommandRecorder`: преролл, min_speech, тишина → DONE, лимит длительности, no-speech таймаут; обрезка ведущей/хвостовой тишины |
+| `core/stt_wake.py` | `SttWakeCapture` для `wake.engine = "stt"` (FR-1.12): VAD копит пре-ролл, собирает окно фразы (тишина `stt_silence_ms` / максимум `stt_max_window_s`), отбрасывает слишком короткий шум; контроллер распознаёт окно через `transcribe()` и ищет кодовое слово `wake_word_match` (согласный скелет + нечёткое сравнение) |
 | `core/state.py` | `State` (idle/listening/processing/speaking/aborting/muted), русские подписи, `StateTracker` с логом и слушателями |
 | `core/controller.py` | FSM и оркестрация: обработка кадров, отбой, запись, STT/LLM/TTS-конвейер, историей через `SessionManager`, латентность, UI-события, hot-reload |
 | `wake/base.py` | `WakeHit`, `WakeEngine` (протокол), `NullWakeEngine` |
@@ -90,6 +91,7 @@
 | Событие | Условие | Действие |
 |---|---|---|
 | хит KWS | `IDLE` | `_start_listening`: recorder.start, `LISTENING`, блип активации |
+| `wake.engine = "stt"`: VAD-окно в `IDLE` → STT → `wake_word_match` совпал | `IDLE` | если в окне уже есть команда — блип, `PROCESSING` и обработка текста без повторного STT; если только кодовое слово — `_start_listening`. Пока идёт распознавание (`_stt_wake_busy`), кадры не копятся |
 | UI-событие `listen` (кнопка «Сказать», `POST /api/actions {listen}`, хоткей `hotkeys.listen`) | `IDLE` | то же `_start_listening` — запись без кодового слова (FR-10.14) |
 | UI-событие `listen` | `LISTENING` | `_finish_recording("manual")` — досрочно закончить запись |
 | хит KWS | `LISTENING` | досрочное завершение записи (`wake_repeat`) → `PROCESSING` |
@@ -143,6 +145,8 @@
 Во время `PROCESSING`/`SPEAKING` цикл кадров продолжает работать: `_feed_abort_detection` копит окно
 (`abort_check_window_ms` = 1 с = 13 кадров) после хита KWS (или после начала речи по VAD, если включён
 `allow_bare_stop`), затем `_evaluate_abort_check` делает STT и fuzzy-матч по `commands.abort` + стоп-словам.
+В режиме `wake.engine = "stt"` KWS нет, поэтому отбой ловится как `allow_bare_stop` (VAD → окно → STT →
+`match_abort(wake_triggered=True)`) и в `PROCESSING`, и в `SPEAKING`.
 
 ## Hot-reload конфигурации
 

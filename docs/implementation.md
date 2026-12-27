@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.3.4. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.4.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 128 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
+- 155 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -39,6 +39,7 @@
 | FR-1.8 | ✅ | `_feed_abort_detection`, KWS во всех состояниях | `test_abort_during_speaking_by_stop_word` |
 | FR-1.9 | ✅ | `audio/beep.py`, `_play_beep` | `test_wake_word_only_aborts_with_beep` (два разных блипа) |
 | FR-1.10 | ✅ | `core/recorder.py` (преролл), наушники | `test_recorder.py::test_preroll_speech_is_ignored` |
+| FR-1.12 | ✅ / 🟡 Windows | `core/stt_wake.py` (`SttWakeCapture`), `commands.wake_word_match` (согласный скелет), `Controller._evaluate_stt_wake` / `_process_recognized_text`, `wake.factory` (`engine = "stt"`), VAD-отбой в STT-режиме; UI: движок `stt` в «Командах» | `tests/test_stt_wake.py` (27 тестов: «Нера, Саня», «Нейра, Саня», «Ниросания», «Нейросань» → «Нейросаня»; «Саня», «Нейро», «Нейросеть», «Расскажи про Нейросаню» → нет; захват окна с пре-роллом, отброс шума, лимит окна; контроллер: команда одной фразой → сразу LLM, только кодовое слово → запись → ответ, без кодового слова — игнор, отбой «стоп» во время ответа). Живой WAV-реплей: Whisper tiny услышал «Ниросания, какая погода?» → кодовое слово «Нейросаня» → `[echo] какая погода?`. Реальный микрофон/GPU на Windows — M0 |
 
 ### FR-2. Запись команды
 
@@ -187,6 +188,7 @@
 | Веб-панель: перезапуск из UI (`restart_app`) | старый процесс завершился с кодом 0, новый поднялся за ~1.5 с, `/api/state` 200 с тем же токеном |
 | `app.js` / `index.html` | синтаксис JS проверен JavaScriptCore (`new Function`), все id из JS присутствуют в HTML, вкладки и SVG-иконки совпадают |
 | UI v0.3.0 в headless Chromium (Playwright) | 8 вкладок + светлая/тёмная тема + мобильная раскладка 420px — скриншоты просмотрены; ошибок в консоли нет |
+| STT-активация (v0.4.0) | `tests/test_stt_wake.py` (27 тестов, см. FR-1.12); живой прогон `run --wav` с фразой «Нейросаня, какая погода?» (macOS `say` → WAV): в логе `STT-активация: услышал «Ниросания, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `Команда вместе с кодовым словом: «какая погода?»` → `[echo] какая погода?`; JS-синтаксис и id сверены |
 | Восстановление Silero TTS (v0.3.4) | `tests/test_tts.py` (6 тестов: маркеры «PytorchStreamReader … central directory», кандидаты на удаление — целевой `v4_ru.pt` + `*.partial`, чужая `v3_ru.pt` не тронута; повторная загрузка после удаления; `TtsError` с путём при неудачном повторе; нет повтора на HTTP 503); живой smoke на macOS: `voice-assistant say …` → 1.29 с звука за 3.45 с |
 | Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
 | Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
@@ -207,7 +209,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 128 тестов
+uv run pytest                        # 155 тестов
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

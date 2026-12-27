@@ -13,7 +13,7 @@ from voice_assistant.config import Config
 from voice_assistant.core.controller import Controller
 from voice_assistant.core.state import State
 from voice_assistant.sessions import NullSessionStore, SessionManager
-from voice_assistant.wake.base import WakeHit
+from voice_assistant.wake.base import NullWakeEngine, WakeHit
 
 FRAME = 1280
 WAKE, SPEECH, SILENCE = 0.95, 0.3, 0.0
@@ -189,12 +189,13 @@ class Harness:
         block_player: bool = False,
         source_factory: Callable[[], ScriptedSource] | None = None,
         source_fail: Exception | None = None,
+        null_wake: bool = False,
     ) -> None:
         self.cfg = cfg or make_cfg()
         self.clock = FakeClock()
         self.source = ScriptedSource(self.clock)
         self.source.fail_start_with = source_fail
-        self.wake = FakeWake()
+        self.wake = NullWakeEngine() if null_wake else FakeWake()
         self.vad = FakeVad()
         self.stt = FakeStt(stt_script or [], fail_with=stt_fail)
         self.llm = FakeLlm(llm_script or [], error=llm_error, gate=llm_gate)

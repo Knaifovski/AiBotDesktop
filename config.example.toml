@@ -42,10 +42,17 @@ no_speech_timeout_ms = 5000        # если после кодового сло
 energy_threshold = 0.02            # RMS-порог для engine = "energy"
 
 [wake]                             # детектор кодового слова
-engine = "openwakeword"            # openwakeword | none (перезапуск)
+engine = "openwakeword"            # openwakeword | stt | none (перезапуск)
+                                   #   openwakeword — лёгкий детектор по ONNX-моделям слов (см. docs/wake-word-training.md)
+                                   #   stt — активация через локальное распознавание речи (Whisper), модели не нужны;
+                                   #         понимает «Нера, Саня» → «Нейросаня», нужна видеокарта (GPU) для скорости
 model_dir = "models/wake"          # папка с ONNX-моделями кодовых слов (перезапуск)
 hit_cooldown_s = 1.2               # антидребезг повторных срабатываний одного слова
 abort_check_window_ms = 1000       # сколько слушать после кодового слова для проверки отбоя
+stt_match_threshold = 0.82         # (engine="stt") порог схожести «услышано ↔ кодовое слово»
+stt_silence_ms = 400               # (engine="stt") тишина, закрывающая фразу активации
+stt_max_window_s = 3.0             # (engine="stt") максимум длительности окна активации
+stt_preroll_ms = 320               # (engine="stt") сколько звука до начала речи захватить
 
 [[wake.words]]                     # по модели и порогу на каждое слово (FR-1.2–1.4)
 phrase = "Нейросаня"               # основное

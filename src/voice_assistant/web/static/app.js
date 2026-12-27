@@ -388,10 +388,10 @@ function renderBanners(s) {
     items.push({ cls: 'error', ic: 'alert', html: 'API-ключ ИИ-модели не задан — ассистент не сможет отвечать.', btn: 'Указать ключ', tab: 'llm' });
   }
   const missing = s.wake_models_missing || [];
-  if (s.wake_engine !== 'none' && missing.length) {
+  if (s.wake_engine === 'openwakeword' && missing.length) {
     items.push({
       cls: 'info', ic: 'info', tab: 'commands', btn: 'Подробнее',
-      html: `Модели кодовых слов не найдены: <b>${esc(missing.join(', '))}</b>. Это нормально, пока они не обучены — пользуйся кнопкой «Сказать» или горячей клавишей.`,
+      html: `Модели кодовых слов не найдены: <b>${esc(missing.join(', '))}</b>. Пока можно нажимать «Сказать» или горячую клавишу — или включить активацию через распознавание речи (движок <b>stt</b>) на вкладке «Команды» → «Для продвинутых».`,
     });
   }
   if (s.echo_mode) {
@@ -459,15 +459,20 @@ function buildOnboardingSteps(s) {
   });
   const missing = s.wake_models_missing || [];
   const engineOff = s.wake_engine === 'none';
-  const wakeOk = engineOff || missing.length === 0;
+  const sttMode = s.wake_engine === 'stt';
+  const wakeOk = engineOff || sttMode || missing.length === 0;
   const hotkey = s.hotkeys && s.hotkeys.enabled && s.hotkeys.listen ? ` (${prettyHotkey(s.hotkeys.listen)})` : '';
   steps.push({
     done: wakeOk,
     optional: true,
     title: 'Кодовые слова',
     text: wakeOk
-      ? (engineOff ? 'Голосовая активация выключена — пользуйся кнопкой «Сказать» или горячей клавишей.' : 'Модели кодовых слов на месте — «Нейросаня» работает голосом.')
-      : `Моделей пока нет: ${missing.join(', ')}. Пользуйся кнопкой «Сказать» или горячей клавишей${hotkey}. Как обучить модель — docs/wake-word-training.md.`,
+      ? (engineOff
+        ? 'Голосовая активация выключена — пользуйся кнопкой «Сказать» или горячей клавишей.'
+        : sttMode
+          ? 'Активация голосом работает через распознавание речи (Whisper) — модели кодовых слов не нужны.'
+          : 'Модели кодовых слов на месте — «Нейросаня» работает голосом.')
+      : `Моделей пока нет: ${missing.join(', ')}. Пользуйся кнопкой «Сказать» или горячей клавишей${hotkey}. А можно включить активацию через распознавание речи (движок stt) в «Командах» → «Для продвинутых» — тогда модели не нужны.`,
     btn: 'Команды', tab: 'commands',
   });
   return steps;

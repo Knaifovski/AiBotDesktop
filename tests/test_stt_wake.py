@@ -1,0 +1,219 @@
+"""Активация через локальный STT (wake.engine = "stt", FR-1.12)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from fakes import SILENCE, SPEECH, Harness, make_cfg, mk
+
+from voice_assistant.commands import wake_word_match
+from voice_assistant.core.state import State
+from voice_assistant.core.stt_wake import SttWakeCapture
+
+WAKE_PHRASES = ["Нейросаня", "Саша", "Санек"]
+
+
+# ---------- нечёткое сравнение «услышано ↔ кодовое слово» ----------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_phrase", "expected_rest"),
+    [
+        ("Нейросаня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нера, Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейра, Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейро Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Неросаня какая погода", "Нейросаня", "какая погода"),
+        ("Нейросань, включи свет", "Нейросаня", "включи свет"),
+        ("Ниросания, какая погода?", "Нейросаня", "какая погода?"),  # реальный вывод faster-whisper tiny
+        ("Нырасаня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейросаня", "Нейросаня", ""),
+        ("Нера, Саня", "Нейросаня", ""),
+        ("Эй, Нейросаня, расскажи анекдот", "Нейросаня", "расскажи анекдот"),
+        ("Саша, который час?", "Саша", "который час?"),
+        ("Санек, привет", "Санек", "привет"),
+    ],
+)
+def test_wake_word_match_found(text, expected_phrase, expected_rest):
+    phrase, rest = wake_word_match(text, WAKE_PHRASES)
+    assert phrase == expected_phrase
+    assert rest == expected_rest
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "какая погода?",
+        "Саня, привет",  # просто имя не активирует «Нейросаня»
+        "Расскажи про Нейросаню",  # слово не в начале фразы (и не после вводного)
+        "Нейро",  # половина слова — мало
+        "Нейросеть, как дела?",  # похожее слово, но другой согласный скелет (нрст ≠ нрсн)
+        "",
+    ],
+)
+def test_wake_word_match_not_found(text):
+    phrase, rest = wake_word_match(text, WAKE_PHRASES)
+    assert phrase is None
+    assert rest == text
+
+
+def test_wake_word_match_threshold_respected():
+    # «Нейра, Саня» ≈ 0.89, «Нера, Саня» ≈ 0.94: при высоком пороге 0.95 не срабатывает
+    assert wake_word_match("Нера, Саня", WAKE_PHRASES, threshold=0.95)[0] is None
+    assert wake_word_match("Нейросаня", WAKE_PHRASES, threshold=0.99)[0] == "Нейросаня"
+
+
+# ---------- захват окна фразы (VAD) ----------
+
+
+def _stt_cfg(**wake):
+    base = {"engine": "stt", "stt_preroll_ms": 160, "stt_silence_ms": 240, "stt_max_window_s": 5.0}
+    base.update(wake)
+    return make_cfg(wake=base)
+
+
+class _FakeVad:
+    def speech_prob(self, frame: np.ndarray) -> float:
+        return 0.9 if float(np.mean(frame)) >= 0.1 else 0.0
+
+    def reset(self) -> None:
+        return None
+
+
+def _feed_sequence(cap: SttWakeCapture, values: list[float]) -> tuple[np.ndarray | None, int]:
+    result = None
+    t = 0.0
+    for i, v in enumerate(values):
+        t += 0.08
+        out = cap.feed(mk(v), t)
+        if out is not None:
+            result = out
+            return result, i + 1
+    return result, len(values)
+
+
+def test_capture_returns_window_with_preroll_and_silence():
+    cfg = _stt_cfg()
+    cap = SttWakeCapture(_FakeVad(), lambda: cfg)
+    # 2 тишины (пре-ролл 160 мс), 4 речи (старт + 3), 3 тишины (240 мс) → окно закрыто
+    audio, consumed = _feed_sequence(cap, [SILENCE] * 2 + [SPEECH] * 4 + [SILENCE] * 3)
+    assert audio is not None
+    assert consumed == 9
+    # окно: 2 пре-ролла + 1 стартовый кадр речи + 3 речи + 3 тишины = 9 кадров
+    assert audio.size == 9 * 1280
+    assert audio.dtype == np.float32
+    assert not cap.capturing
+    # после выдачи окна захват снова готов
+    assert cap.feed(mk(SILENCE), 10.0) is None
+    assert not cap.capturing
+
+
+def test_capture_discards_short_noise():
+    cfg = _stt_cfg()
+    cap = SttWakeCapture(_FakeVad(), lambda: cfg)
+    # один кадр «речи» (80 мс < 160) и тишина: это шум, окно не отдаётся и капчер сбрасывается
+    audio, _ = _feed_sequence(cap, [SILENCE] * 2 + [SPEECH] + [SILENCE] * 4)
+    assert audio is None
+    assert not cap.capturing
+
+
+def test_capture_stops_at_max_window():
+    cfg = _stt_cfg(stt_max_window_s=0.64)  # 8 кадров
+    cap = SttWakeCapture(_FakeVad(), lambda: cfg)
+    # 2 пре-ролла + непрерывная речь: окно (2 пре-ролла + 1 старт + 5 речи = 8 кадров) закроется по лимиту
+    frames = [SILENCE] * 2 + [SPEECH] * 12
+    audio, consumed = _feed_sequence(cap, frames)
+    assert audio is not None
+    assert consumed == 8
+    assert audio.size == 8 * 1280
+
+
+# ---------- контроллер: активация через STT ----------
+
+
+def _stt_wake_cfg():
+    return make_cfg(wake={"engine": "stt", "stt_preroll_ms": 160, "stt_silence_ms": 240, "stt_max_window_s": 5.0})
+
+
+def _wake_window_frames() -> list[float]:
+    return [SILENCE] * 2 + [SPEECH] * 5 + [SILENCE] * 4
+
+
+async def test_stt_wake_phrase_with_command_goes_straight_to_llm():
+    # «Нера, Саня, какая погода?» одной фразой: STT один раз, команда сразу в LLM, без LISTENING
+    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Нера, Саня, какая погода?"], llm_script=["Солнечно."])
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(
+            lambda: h.controller.state == State.IDLE and len(h.sessions.current.messages) == 2,
+            msg="answer after stt wake",
+        )
+        assert [(m.role, m.content) for m in h.sessions.current.messages] == [
+            ("user", "какая погода?"),
+            ("assistant", "Солнечно."),
+        ]
+        assert State.LISTENING not in h.states_log
+        assert len(h.stt.calls) == 1
+        assert len(h.llm.calls) == 1
+        assert h.llm.calls[0][-1]["content"] == "какая погода?"
+
+
+async def test_stt_wake_word_only_then_command():
+    # «Нера, Саня» → блип и обычная запись команды → второй STT → ответ
+    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Нера, Саня", "какая погода?"], llm_script=["Солнечно."])
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(lambda: h.controller.state == State.LISTENING, msg="listening after wake only")
+        h.push(SPEECH, SPEECH, SPEECH, SPEECH, SPEECH, SILENCE, SILENCE, SILENCE, SILENCE)
+        await h.wait_for(
+            lambda: h.controller.state == State.IDLE and len(h.sessions.current.messages) == 2,
+            msg="answer after wake+command",
+        )
+        assert [(m.role, m.content) for m in h.sessions.current.messages] == [
+            ("user", "какая погода?"),
+            ("assistant", "Солнечно."),
+        ]
+        assert State.LISTENING in h.states_log
+        assert len(h.stt.calls) == 2
+
+
+async def test_stt_wake_ignores_speech_without_wake_word():
+    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["просто разговор ни о чём"], llm_script=["не должно"])
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(lambda: len(h.stt.calls) == 1, msg="stt evaluated")
+        await h.settle(40)
+        assert h.controller.state == State.IDLE
+        assert h.sessions.current.messages == []
+        assert h.llm.calls == []
+        assert State.LISTENING not in h.states_log
+        # после «не-активации» ожидание продолжает работать: следующая фраза с кодовым словом срабатывает
+        h.push(*_wake_window_frames())
+        await h.wait_for(lambda: len(h.stt.calls) == 2, msg="second evaluation")
+
+
+async def test_stt_wake_abort_by_stop_word_during_speaking():
+    # в режиме stt отбой тоже через VAD → окно → STT → «стоп» прерывает ответ
+    h = Harness(
+        cfg=_stt_wake_cfg(),
+        null_wake=True,
+        stt_script=["Нейросаня, какая погода?", "стоп"],
+        llm_script=["Солнечно. ", "Плюс двадцать."],
+        block_player=True,
+    )
+    async with h:
+        h.push(*_wake_window_frames())
+        await h.wait_for(
+            lambda: h.controller.state == State.SPEAKING and len(h.player.enqueued) >= 3,
+            msg="speaking",
+        )
+        # речь во время ответа: первое окно проверки отбоя — 640 мс = 8 кадров (настройка make_cfg)
+        h.push(*([SPEECH] * 8))
+        await h.wait_for(
+            lambda: State.ABORTING in h.states_log and h.controller.state == State.IDLE,
+            msg="aborted by stop word",
+        )
+        assert h.player.stop_calls >= 1
+        assert h.sessions.current.messages[-1].role == "assistant"
+        assert h.sessions.current.messages[-1].partial is True

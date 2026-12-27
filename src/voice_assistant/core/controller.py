@@ -22,7 +22,7 @@ from ..audio.beep import load_sound
 from ..audio.devices import FRAME_MS, SAMPLE_RATE
 from ..audio.wav import write_wav
 from ..chunker import SentenceChunker
-from ..commands import CommandMatcher, clean_command_text
+from ..commands import CommandMatcher, clean_command_text, wake_word_match
 from ..config import Config, ConfigBox, restart_required_changes, split_restart_changes
 from ..llm import LlmError
 from ..sessions import SessionManager
@@ -30,6 +30,7 @@ from ..stt import SttError
 from ..textnorm import normalize_for_tts
 from .recorder import CommandRecorder, RecorderEvent
 from .state import State, StateTracker, state_label
+from .stt_wake import SttWakeCapture
 
 
 class FrameSource(Protocol):
@@ -123,6 +124,11 @@ class Controller:
         self.last_turn: dict[str, int | None] | None = None
         # ошибка открытия/переоткрытия микрофона (показывается в панели, не роняет приложение)
         self.audio_error: str | None = None
+        # FR-1.12: активация через локальный STT — захват окна фразы в ожидании (только при wake.engine = "stt")
+        self._stt_wake: SttWakeCapture | None = (
+            SttWakeCapture(vad, self._box.get, frame_ms=FRAME_MS) if cfg.wake.engine == "stt" else None
+        )
+        self._stt_wake_busy = False
 
     # --- доступ к состоянию ---
 
@@ -399,6 +405,10 @@ class Controller:
             self._feed_recorder(frame, now)
         elif state in (State.PROCESSING, State.SPEAKING):
             self._feed_abort_detection(frame)
+        elif state == State.IDLE and self._stt_wake is not None and not self._stt_wake_busy:
+            window = self._stt_wake.feed(frame, now)
+            if window is not None:
+                self._spawn(self._evaluate_stt_wake(window))
 
     def _handle_wake_hit(self, hit: Any, now: float) -> None:
         state = self.state
@@ -476,16 +486,19 @@ class Controller:
                 audio = np.concatenate(check.frames).astype(np.float32)
                 self._spawn(self._evaluate_abort_check(audio, check.wake_triggered))
             return
-        if (
-            self.state == State.SPEAKING
-            and self.cfg.commands.allow_bare_stop
-            and not self._abort_eval_running
-        ):
+        # В режиме STT-активации (FR-1.12) кодовое слово ловит не KWS, поэтому отбой во время
+        # обработки/ответа ловим так же, как allow_bare_stop: VAD → короткое окно → STT → матч отбоя.
+        stt_mode = self._stt_wake is not None
+        bare_stop = self.state == State.SPEAKING and self.cfg.commands.allow_bare_stop
+        if self._abort_check is None and not self._abort_eval_running and (stt_mode or bare_stop):
             prob = self._vad.speech_prob(frame)
             if prob >= self.cfg.vad.threshold:
-                self._log.debug("Речь во время ответа (allow_bare_stop) — проверяю стоп-слово")
+                self._log.debug(
+                    "Речь во время %s (%s) — проверяю команду отбоя", state_label(self.state),
+                    "STT-активация" if stt_mode else "allow_bare_stop",
+                )
                 self._vad.reset()
-                self._start_abort_check(wake_triggered=False)
+                self._start_abort_check(wake_triggered=stt_mode)
                 assert self._abort_check is not None
                 self._abort_check.frames.append(frame)
 
@@ -539,6 +552,8 @@ class Controller:
 
     def _set_state(self, state: State) -> None:
         self.states.set(state)
+        if state != State.IDLE and self._stt_wake is not None:
+            self._stt_wake.reset()
 
     def _play_beep(self, kind: str) -> None:
         b = self.cfg.audio.beep
@@ -557,6 +572,44 @@ class Controller:
 
     # --- обработка команды: STT → (echo | LLM → TTS → плеер) ---
 
+    async def _evaluate_stt_wake(self, audio: np.ndarray) -> None:
+        """FR-1.12: окно из ожидания → STT → нечёткий поиск кодового слова → активация или сразу команда."""
+        self._stt_wake_busy = True
+        try:
+            try:
+                text = (await self.transcribe(audio) or "").strip()
+            except SttError as exc:
+                self._log.warning("STT-активация: ошибка распознавания: %s", exc)
+                return
+            if not text:
+                return
+            self._log.info("STT-активация: услышал «%s»", text)
+            cfg = self.cfg
+            phrase, remainder = wake_word_match(text, self._wake_phrases, cfg.wake.stt_match_threshold)
+            if phrase is None:
+                self._log.debug("STT-активация: кодового слова нет — игнорирую")
+                return
+            if self.state != State.IDLE:
+                return
+            self._log.info("Кодовое слово (STT): «%s» ← «%s»", phrase, text)
+            rest = remainder.strip(" ,.!?:;-—–…")
+            if rest:
+                self._log.info("Команда вместе с кодовым словом: «%s»", remainder)
+                self._play_beep("activation")
+                self.last_turn = None
+                self._set_state(State.PROCESSING)
+                self._task = asyncio.create_task(
+                    self._process_recognized_text(remainder, {"t_speech_end": self._clock()})
+                )
+            else:
+                self._start_listening(self._clock())
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            self._log.exception("Ошибка STT-активации")
+        finally:
+            self._stt_wake_busy = False
+
     async def _process_command(self, audio: np.ndarray, stop_reason: str) -> None:
         timings: dict[str, float] = {"t_speech_end": self._clock()}
         try:
@@ -566,33 +619,7 @@ class Controller:
             timings["t_stt_done"] = t_stt
             text = (text or "").strip()
             self._log.info("STT (%.2f с): «%s»", t_stt - t0, text)
-
-            cleaned = clean_command_text(text, self._wake_phrases)
-            if not cleaned:
-                self._log.info("Команда пустая или состоит только из кодового слова — отбой")
-                await self._abort("пустая команда")
-                return
-            # отбой ищем и в очищенном тексте, и в исходном: «Саня стой» после
-            # вырезания кодового слова превратилось бы в «стой» и потеряло смысл
-            abort_phrase = self._matcher.match_abort(cleaned, wake_triggered=True) or self._matcher.match_abort(
-                text, wake_triggered=True
-            )
-            if abort_phrase:
-                await self._abort(f"команда отбоя: «{abort_phrase}»")
-                return
-            if self._matcher.match_new_session(cleaned):
-                self._sessions.start_new("голосовая команда")
-                self._log.info("Сессия сброшена голосовой командой")
-                await self._speak_plain(self.cfg.errors.new_session)
-                return
-            if self.cfg.app.echo_mode:
-                self._log.info("[echo] %s", cleaned)
-                return
-
-            self._sessions.check_idle_timeout()
-            self._sessions.add_user(cleaned)
-            messages = self._sessions.build_messages(self.cfg.llm.system_prompt)
-            await self._run_llm_and_speak(messages, timings)
+            await self._apply_command_text(text, timings)
         except asyncio.CancelledError:
             self._log.info("Обработка команды отменена")
             raise
@@ -608,10 +635,60 @@ class Controller:
             self._sessions.rollback_last_user()
             await self._speak_error(self.cfg.errors.llm)
         finally:
-            if self._task is asyncio.current_task():
-                self._task = None
-                if self.state in (State.PROCESSING, State.SPEAKING):
-                    self._set_state(State.IDLE)
+            self._finish_command_task()
+
+    async def _process_recognized_text(self, text: str, timings: dict[str, float]) -> None:
+        """Команда уже распознана заранее (STT-активация: «Нейросаня, какая погода?» одной фразой)."""
+        try:
+            self._log.info("Команда из STT-активации: «%s»", text)
+            await self._apply_command_text(text, timings)
+        except asyncio.CancelledError:
+            self._log.info("Обработка команды отменена")
+            raise
+        except LlmError as exc:
+            self._log.error("Ошибка LLM (%s): %s", exc.kind, exc.detail)
+            self._sessions.rollback_last_user()
+            await self._speak_error(self._error_message(exc.kind))
+        except Exception:  # noqa: BLE001
+            self._log.exception("Непредвиденная ошибка обработки команды")
+            self._sessions.rollback_last_user()
+            await self._speak_error(self.cfg.errors.llm)
+        finally:
+            self._finish_command_task()
+
+    def _finish_command_task(self) -> None:
+        if self._task is asyncio.current_task():
+            self._task = None
+            if self.state in (State.PROCESSING, State.SPEAKING):
+                self._set_state(State.IDLE)
+
+    async def _apply_command_text(self, text: str, timings: dict[str, float]) -> None:
+        cleaned = clean_command_text(text, self._wake_phrases)
+        if not cleaned:
+            self._log.info("Команда пустая или состоит только из кодового слова — отбой")
+            await self._abort("пустая команда")
+            return
+        # отбой ищем и в очищенном тексте, и в исходном: «Саня стой» после
+        # вырезания кодового слова превратилось бы в «стой» и потеряло смысл
+        abort_phrase = self._matcher.match_abort(cleaned, wake_triggered=True) or self._matcher.match_abort(
+            text, wake_triggered=True
+        )
+        if abort_phrase:
+            await self._abort(f"команда отбоя: «{abort_phrase}»")
+            return
+        if self._matcher.match_new_session(cleaned):
+            self._sessions.start_new("голосовая команда")
+            self._log.info("Сессия сброшена голосовой командой")
+            await self._speak_plain(self.cfg.errors.new_session)
+            return
+        if self.cfg.app.echo_mode:
+            self._log.info("[echo] %s", cleaned)
+            return
+
+        self._sessions.check_idle_timeout()
+        self._sessions.add_user(cleaned)
+        messages = self._sessions.build_messages(self.cfg.llm.system_prompt)
+        await self._run_llm_and_speak(messages, timings)
 
     def _error_message(self, kind: str) -> str:
         e = self.cfg.errors
