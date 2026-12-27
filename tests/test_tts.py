@@ -33,6 +33,71 @@ def _make_weights(tmp_path: Path, name: str = "v4_ru.pt") -> Path:
     return f
 
 
+def test_default_model_is_v5_6_ru():
+    assert Config().tts.model == "v5_6_ru"
+    assert _cfg("v5_6_ru").tts.model == "v5_6_ru"
+
+
+def test_candidates_for_v5_model_do_not_touch_other_models(tmp_path):
+    _make_weights(tmp_path, "v4_ru.pt")
+    v5 = _make_weights(tmp_path, "v5_6_ru.pt")
+    partial = _model_dir(tmp_path) / "v5_6_ru.pt.abc.partial"
+    partial.write_bytes(b"x")
+    names = [p.name for p in SileroTts._corrupt_candidates(_cfg("v5_6_ru").tts, _fake_torch(tmp_path))]  # noqa: SLF001
+    assert names == ["v5_6_ru.pt", "v5_6_ru.pt.abc.partial"]
+    assert v5.exists()
+
+
+def test_apply_falls_back_when_put_flags_unsupported():
+    cfg = _cfg("v5_6_ru")  # put_accent=True, put_yo=True по умолчанию
+
+    class Model:
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        def apply_tts(self, *, text, speaker, sample_rate, **kw):  # noqa: ANN001, ANN003, ARG002
+            self.calls.append(dict(kw))
+            if kw:
+                raise TypeError("put_accent/put_yo не поддерживаются")
+            return [0.1, 0.2]
+
+    model = Model()
+    out = SileroTts._apply(model, "привет", cfg.tts)  # noqa: SLF001
+    assert list(out) == [0.1, 0.2]
+    # v5-подобная сигнатура: сначала с флагами, затем без put_accent, затем без ничего
+    assert model.calls == [{"put_accent": True, "put_yo": True}, {"put_yo": True}, {}]
+
+
+def test_model_switches_on_the_fly_without_restart(tmp_path, monkeypatch):
+    cfg = _cfg("v4_ru")
+    monkeypatch.setitem(sys.modules, "torch", _fake_torch(tmp_path))
+    loaded: list[str] = []
+
+    class Model:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        def apply_tts(self, *, text, speaker, sample_rate, **kw):  # noqa: ANN001, ANN003, ARG002
+            return [0.1]
+
+    def fake_load(torch_module, model):  # noqa: ANN001, ARG001
+        loaded.append(model)
+        return (Model(model), "example")
+
+    monkeypatch.setattr(tts_module, "_hub_load_silero", fake_load)
+    tts = SileroTts(lambda: cfg)
+    out, sr = tts.synthesize("раз")
+    assert out.tolist() == pytest.approx([0.1]) and sr == cfg.tts.sample_rate
+    assert loaded == ["v4_ru"]
+    # как при hot-reload конфига из панели: модель меняется — веса перезагружаются без перезапуска
+    cfg.tts.model = "v5_6_ru"
+    tts.synthesize("два")
+    assert loaded == ["v4_ru", "v5_6_ru"]
+    # повторный синтез той же модели веса не перезагружает
+    tts.synthesize("три")
+    assert loaded == ["v4_ru", "v5_6_ru"]
+
+
 def test_corrupt_checkpoint_error_markers():
     real = RuntimeError(
         "PytorchStreamReader failed reading zip archive: failed finding central directory. "

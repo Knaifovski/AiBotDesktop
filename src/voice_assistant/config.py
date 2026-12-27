@@ -185,7 +185,9 @@ class SessionConfig(_Section):
 
 class TtsConfig(_Section):
     engine: Literal["silero"] = "silero"  # FR-5.1
-    model: str = "v4_ru"  # семейство моделей Silero
+    # Семейство моделей Silero: v5_6_ru — живее, умеет вопросы/восклицания/акценты (D-036);
+    # v4_ru — прежняя модель (поддерживается для совместимости). Модель можно менять на лету.
+    model: str = "v5_6_ru"
     speaker: str = "xenia"  # FR-5.2: aidar, baya, kseniya, xenia, eugene
     sample_rate: int = Field(default=48_000, ge=8_000, le=96_000)
     speed: float = Field(default=1.0, ge=0.5, le=2.0)  # FR-5.3 (ресемплинг, меняет тон)
@@ -302,7 +304,7 @@ _RESTART_REQUIRED_SCALARS = (
     "wake.model_dir",
     "stt",
     "tts.engine",
-    "tts.model",
+    # tts.model — не «холодный»: SileroTts сам перезагружает веса при смене модели (D-036)
     "tts.sample_rate",
     "hotkeys",
     "ui",

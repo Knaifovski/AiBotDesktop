@@ -53,7 +53,7 @@
 | `stt.py` | `FasterWhisperStt` (ленивая загрузка, auto cuda→cpu, `SttError`) |
 | `llm.py` | `LlmClient` (AsyncOpenAI, стриминг, ретраи, маппинг ошибок в `LlmError(kind)`) |
 | `sessions.py` | `SessionManager`, `Session`, `Message`, `JsonlSessionStore`, `NullSessionStore`, обрезка контекста, таймаут |
-| `tts.py` | `SileroTts` (torch.hub, ленивая загрузка, скорость, `TtsError`) |
+| `tts.py` | `SileroTts` (torch.hub, по умолчанию `v5_6_ru`, поддерживается `v4_ru`; ленивая загрузка и перезагрузка весов при смене `tts.model` на лету, скорость ресемплингом, авто-восстановление битого чекпоинта, `TtsError`) |
 | `textnorm.py` | `normalize_for_tts`, `int_to_words_ru` |
 | `chunker.py` | `SentenceChunker` |
 | `commands.py` | `normalize_text`, `phrase_similarity`, `clean_command_text`, `CommandMatcher` (отбой, новая сессия) |
@@ -169,12 +169,12 @@ Controller.apply_config(new):
 ```
 
 «Горячие» параметры: `wake.words[].threshold`, `commands.*`, `llm.*` (промпт, модель, лимиты, таймауты,
-base_url, ключ — клиент пересоздаётся по отпечатку), `session.*`, `tts.speaker/speed/put_accent/put_yo/
+base_url, ключ — клиент пересоздаётся по отпечатку), `session.*`, `tts.model/speaker/speed/put_accent/put_yo/
 min_chunk_chars/max_chunk_chars`, `vad.*` (читается при старте новой записи), `audio.output_volume`,
 `audio.beep.*`, `errors.*`, `app.log_level`, `app.echo_mode`, `app.save_audio_debug`.
 «Мягкие» (без перезапуска процесса, переоткрытием аудио): `audio.input_device`, `audio.output_device`.
 «Холодные» (нужен перезапуск процесса): `wake.engine/model_dir/words[].model`, `stt.*`,
-`tts.engine/model/sample_rate`, `hotkeys.*`, `ui.tray`, `web.*`, `app.log_file/log_max_bytes/
+`tts.engine/sample_rate` (`tts.model` — горячий: `SileroTts` перезагружает веса сам, D-036), `hotkeys.*`, `ui.tray`, `web.*`, `app.log_file/log_max_bytes/
 log_backup_count/config_reload/config_poll_interval_s`.
 
 `Controller.restart_audio()`: если ассистент занят (`LISTENING`/`PROCESSING`/`SPEAKING`) — сначала `_abort`;

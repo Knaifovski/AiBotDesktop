@@ -714,12 +714,13 @@ function ensureOption(sel, value, label) {
 function fillVoiceTab() {
   const t = app.config.tts;
   ensureOption($('tts-speaker'), t.speaker, t.speaker);
+  ensureOption($('tts-model'), t.model, t.model);
   $('tts-speed').value = t.speed;
   $('tts-speed-val').textContent = Number(t.speed).toFixed(2);
 }
 
 function ttsPatch() {
-  return { tts: { speaker: $('tts-speaker').value, speed: numVal('tts-speed') } };
+  return { tts: { speaker: $('tts-speaker').value, model: $('tts-model').value, speed: numVal('tts-speed') } };
 }
 
 /* ================== ИИ-модель ================== */

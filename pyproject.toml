@@ -1,6 +1,6 @@
 [project]
 name = "voice-assistant"
-version = "0.4.1"
+version = "0.5.0"
 description = "Локальный голосовой ассистент: кодовое слово → команда → DeepSeek → Silero TTS"
 readme = "README.md"
 requires-python = ">=3.11"

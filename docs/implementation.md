@@ -1,14 +1,14 @@
 # Статус реализации
 
-Версия 0.4.1. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.5.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 163 автотеста (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 20 — веб-API/панель).
+- 168 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 22 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
-  (`tiny`, CPU), Silero TTS (`v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
+  (`tiny`, CPU), Silero TTS (`v5_6_ru` и `v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
 - Веб-панель проверена вживую на macOS: запуск встроенного сервера, токен/cookie/401, статика, реальный
   список устройств (`/api/devices`), сохранение и горячее применение конфига, ошибка валидации 422,
@@ -89,8 +89,8 @@
 
 | ID | Статус | Где | Чем подтверждено |
 |---|---|---|---|
-| FR-5.1 | ✅ | `tts.py` (`SileroTts`, torch.hub `v4_ru`) | вживую: `voice-assistant say …` → WAV 4.5 с за ~2.1 с (CPU) |
-| FR-5.2 | ✅ | `tts.speaker` | конфиг |
+| FR-5.1 | ✅ | `tts.py` (`SileroTts`, torch.hub `v5_6_ru` по умолчанию, `v4_ru` — выбор) | `tests/test_tts.py` (10 тестов: дефолт `v5_6_ru`, чистка `v5_6_ru.pt` без чужих моделей, откат `_apply` без `put_accent/put_yo`, горячая смена модели без перезапуска, восстановление битого чекпоинта); вживую: `voice-assistant say …` → `Silero TTS загружен: v5_6_ru`, 3.74 с звука 48 кГц за 3.05 с (CPU, с загрузкой весов); v4_ru — 2.90 с |
+| FR-5.2 | ✅ | `tts.speaker`, `tts.model`; селекторы «Голос» и «Модель Silero» в панели «Голос» | конфиг; `test_put_config_tts_model_is_hot_change`; сверка id JS↔HTML |
 | FR-5.3 | ✅ | `tts.speed` (`change_speed`) | ограничение по тону — D-012 |
 | FR-5.4 | ✅ | `chunker.py` (`SentenceChunker`) | `test_chunker.py` (8 тестов) |
 | FR-5.5 | ✅ | `player.stop()` из `_abort` | `test_player.py::test_stop_interrupts…`, `test_abort_during_speaking…` |
@@ -190,6 +190,7 @@
 | UI v0.3.0 в headless Chromium (Playwright) | 8 вкладок + светлая/тёмная тема + мобильная раскладка 420px — скриншоты просмотрены; ошибок в консоли нет |
 | STT-активация (v0.4.0) | `tests/test_stt_wake.py` (см. FR-1.12); живой прогон `run --wav` с фразой «Нейросаня, какая погода?» (macOS `say` → WAV): в логе `STT-активация: услышал «Ниросания, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `Команда вместе с кодовым словом: «какая погода?»` → `[echo] какая погода?`; JS-синтаксис и id сверены |
 | Активация «из коробки» (v0.4.1) | `tests/test_wake_factory.py` (5 тестов) + `test_stt_wake.py::test_openwakeword_without_models_falls_back_to_stt`, `test_stt_wake_alias_maps_to_canonical_phrase` + `test_web.py::test_state_reports_stt_fallback_when_wake_models_missing`; живой `run --wav` с конфигом как у пользователя (`engine = "openwakeword"`, моделей нет, `stt.model = tiny`, CPU): `Модели кодовых слов не найдены … включаю активацию через распознавание речи (STT)` → `STT-активация: услышал «Ниросаня, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `[echo] какая погода?`, код 0; `initial_prompt = "Нейросаня."` на tiny: «Ниросания» → «Ниросаня», фраза без кодового слова распознана без искажений |
+| Голос Silero v5_6_ru (v0.5.0) | `tests/test_tts.py` (+4: дефолт `v5_6_ru`, `v5_6_ru.pt` + `*.partial` не трогают `v4_ru.pt`, откат `_apply` без флагов, переключение `v4_ru` → `v5_6_ru` на лету), `test_config.py` (дефолт модели и `tts.model` в горячих), `test_web.py::test_put_config_tts_model_is_hot_change`; живой `voice-assistant say "Привет! Я Нейросаня. Как у тебя дела?"` (macOS, CPU): `Silero TTS загружен: v5_6_ru`, 3.74 с звука 48 кГц (v4_ru — 2.90 с); после загрузки синтез 0.03–0.4 с; кэш `.../src/silero/model/v5_6_ru.pt`; JS-синтаксис и id сверены |
 | Восстановление Silero TTS (v0.3.4) | `tests/test_tts.py` (6 тестов: маркеры «PytorchStreamReader … central directory», кандидаты на удаление — целевой `v4_ru.pt` + `*.partial`, чужая `v3_ru.pt` не тронута; повторная загрузка после удаления; `TtsError` с путём при неудачном повторе; нет повтора на HTTP 503); живой smoke на macOS: `voice-assistant say …` → 1.29 с звука за 3.45 с |
 | Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
 | Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
@@ -210,7 +211,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 163 теста
+uv run pytest                        # 168 тестов
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

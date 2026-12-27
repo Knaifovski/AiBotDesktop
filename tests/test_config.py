@@ -31,6 +31,7 @@ def test_defaults_when_file_missing(tmp_path):
     assert cfg.llm.model == "deepseek-chat"
     assert cfg.commands.allow_bare_stop is False
     assert cfg.tts.speaker == "xenia"
+    assert cfg.tts.model == "v5_6_ru"
 
 
 def test_partial_override(tmp_path):
@@ -92,6 +93,7 @@ def test_restart_required_changes():
     hot.commands.fuzzy_threshold = 0.7
     hot.wake.words[0].threshold = 0.33
     hot.llm.max_tokens = 200
+    hot.tts.model = "v4_ru"  # модель Silero перезагружается на лету (D-036)
     assert restart_required_changes(base, hot) == []
 
     cold = base.model_copy(deep=True)

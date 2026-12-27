@@ -184,6 +184,19 @@ async def test_put_config_hot_changes_applied_and_saved(tmp_path):
         assert cfg_path.read_text(encoding="utf-8").startswith("#")
 
 
+async def test_put_config_tts_model_is_hot_change(tmp_path):
+    h = Harness(cfg=web_cfg(tmp_path))
+    ui = make_ui(h.controller, tmp_path)
+    async with h, make_client(ui) as client:
+        r = await client.put("/api/config", json={"tts": {"model": "v4_ru", "speaker": "aidar"}})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["restart_required"] == []
+        assert h.controller.cfg.tts.model == "v4_ru"
+        assert h.controller.cfg.tts.speaker == "aidar"
+        assert load_config(tmp_path / "config.toml").tts.model == "v4_ru"
+
+
 async def test_put_config_validation_error_keeps_old_config(tmp_path):
     h = Harness(cfg=web_cfg(tmp_path))
     ui = make_ui(h.controller, tmp_path)

@@ -54,9 +54,10 @@ def _hub_load_silero(torch_module, model: str):  # noqa: ANN001, ANN202
 
 
 class SileroTts:
-    """Обёртка над torch.hub snakers4/silero-models (ru, v4_ru).
+    """Обёртка над torch.hub snakers4/silero-models (ru; по умолчанию v5_6_ru, поддерживается и v4_ru).
 
-    Модель грузится лениво при первом синтезе (первый запуск скачает веса в кэш torch).
+    Модель грузится лениво при первом синтезе (первый запуск скачает веса в кэш torch);
+    при смене tts.model на лету веса перезагружаются без перезапуска приложения (D-036).
     Синтез идёт на CPU: Silero TTS быстрый и не конкурирует с STT за GPU.
 
     Если файл весов в кэше оказался повреждён (прерванная/битая загрузка — «PytorchStreamReader
@@ -149,7 +150,7 @@ class SileroTts:
         try:
             return model.apply_tts(text=text, speaker=cfg.speaker, sample_rate=cfg.sample_rate, **kwargs)
         except (TypeError, ValueError):
-            # не все модели поддерживают put_accent/put_yo или выбранный sample_rate
+            # не все модели поддерживают put_accent/put_yo (v5 расставляет ударения сам) или выбранный sample_rate
             kwargs2 = {k: v for k, v in kwargs.items() if k != "put_accent"}
             try:
                 return model.apply_tts(text=text, speaker=cfg.speaker, sample_rate=cfg.sample_rate, **kwargs2)

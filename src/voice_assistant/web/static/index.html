@@ -232,11 +232,18 @@
             </select>
           </label>
           <label class="field">
+            <span>Модель Silero</span>
+            <select id="tts-model">
+              <option value="v5_6_ru">v5_6_ru — новее и живее (вопросы, восклицания)</option>
+              <option value="v4_ru">v4_ru — прежняя модель</option>
+            </select>
+          </label>
+          <label class="field">
             <span>Скорость речи: <b id="tts-speed-val">1.00</b></span>
             <input type="range" id="tts-speed" min="0.6" max="1.6" step="0.05">
           </label>
         </div>
-        <p class="hint">Скорость меняется ресемплингом, поэтому сильно уводить её от 1.0 не стоит — меняется тембр. Пример фразы: «Привет! Я Нейросаня. Так звучит мой голос.»</p>
+        <p class="hint">Скорость меняется ресемплингом, поэтому сильно уводить её от 1.0 не стоит — меняется тембр. Модель v5_6_ru звучит естественнее и понимает вопросы/восклицания; при первом переключении веса скачаются один раз (нужен интернет, ~150 МБ). Пример фразы: «Привет! Я Нейросаня. Так звучит мой голос.»</p>
         <div class="row">
           <button class="btn primary save-btn" id="btn-save-tts">Сохранить</button>
           <button class="btn" id="btn-tts-test"><svg class="icon"><use href="#i-play"/></svg> Прослушать пример</button>
