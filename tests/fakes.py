@@ -77,7 +77,7 @@ class FakeVad:
 class FakeWake:
     def feed(self, frame: np.ndarray) -> list[WakeHit]:
         if frame.size and float(np.max(frame)) >= 0.85:
-            return [WakeHit("Нейросаня", 0.99)]
+            return [WakeHit("Саша", 0.99)]
         return []
 
     def apply_thresholds(self, words: list[Any]) -> None:

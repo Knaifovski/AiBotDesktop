@@ -1,17 +1,17 @@
 'use strict';
 
 /* ==========================================================================
-   Нейросаня — веб-панель. Vanilla JS, без сборки и внешних зависимостей.
+   Саша — веб-панель. Vanilla JS, без сборки и внешних зависимостей.
    ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
 const icon = (name) => `<svg class="icon"><use href="#i-${name}"></use></svg>`;
 
 const STATE_META = {
-  idle: { label: 'Ожидание', sub: 'Скажи «Нейросаня» и задай вопрос — или нажми «Сказать».', orb: 'mic' },
+  idle: { label: 'Ожидание', sub: 'Скажи «Саша» (или «Саня», «Санек») и задай вопрос — или нажми «Сказать».', orb: 'mic' },
   listening: { label: 'Слушаю…', sub: 'Говори команду — запись сама остановится, когда ты замолчишь.', orb: 'wave' },
   processing: { label: 'Думаю…', sub: 'Распознаю команду и спрашиваю у ИИ-модели.', orb: 'sparkles' },
-  speaking: { label: 'Говорю', sub: 'Отвечаю голосом. Скажи «Нейросаня стоп» или нажми «Отбой», чтобы прервать.', orb: 'speaker' },
+  speaking: { label: 'Говорю', sub: 'Отвечаю голосом. Скажи «Саша стоп» или нажми «Отбой», чтобы прервать.', orb: 'speaker' },
   aborting: { label: 'Отбой', sub: 'Останавливаюсь…', orb: 'stop' },
   muted: { label: 'Пауза', sub: 'Прослушивание выключено — нажми «Продолжить», чтобы включить.', orb: 'pause' },
   offline: { label: 'Нет связи', sub: 'Ассистент не отвечает — возможно, перезапускается.', orb: 'alert' },
@@ -349,7 +349,7 @@ function renderState(s) {
   $('session-info').textContent = s.session && s.session.id
     ? `сессия ${s.session.id} · ${s.session.messages.length} сообщ.`
     : '';
-  document.title = st === 'listening' ? '● Слушаю — Нейросаня' : 'Нейросаня — панель управления';
+  document.title = st === 'listening' ? '● Слушаю — Саша' : 'Саша — панель управления';
 }
 
 function renderHeroMeta(s) {
@@ -480,7 +480,7 @@ function buildOnboardingSteps(s) {
         ? 'Голосовая активация выключена — пользуйся кнопкой «Сказать» или горячей клавишей.'
         : sttMode
           ? 'Активация голосом работает через распознавание речи (Whisper) — модели кодовых слов не нужны.'
-          : 'Модели кодовых слов на месте — «Нейросаня» работает голосом.')
+          : 'Модели кодовых слов на месте — «Саша» работает голосом.')
       : `Моделей пока нет: ${missing.join(', ')}. Пользуйся кнопкой «Сказать» или горячей клавишей${hotkey}. А можно включить активацию через распознавание речи (движок stt) в «Командах» → «Для продвинутых» — тогда модели не нужны.`,
     btn: 'Команды', tab: 'commands',
   });
@@ -540,7 +540,7 @@ function renderChat(session) {
   if (!msgs.length) {
     box.innerHTML = `<div class="empty"><div class="empty-orb">${icon('chat')}</div>
       <div class="empty-title">Пока тихо</div>
-      <div class="empty-sub">Скажи «Нейросаня» и задай вопрос — или нажми «Сказать». Переписка появится здесь.</div></div>`;
+      <div class="empty-sub">Скажи «Саша» и задай вопрос — или нажми «Сказать». Переписка появится здесь.</div></div>`;
     return;
   }
   box.innerHTML = '';
@@ -554,7 +554,7 @@ function renderChat(session) {
     bubble.className = 'msg-bubble';
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
-    meta.textContent = m.role === 'user' ? 'Ты' : (m.partial ? 'Нейросаня · прервано' : 'Нейросаня');
+    meta.textContent = m.role === 'user' ? 'Ты' : (m.partial ? 'Саша · прервано' : 'Саша');
     const text = document.createElement('div');
     text.className = 'msg-text';
     text.textContent = m.content;

@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import secrets
 import threading
 import tomllib
@@ -14,6 +16,8 @@ from pathlib import Path
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigError(Exception):
@@ -25,13 +29,13 @@ class _Section(BaseModel):
 
 
 DEFAULT_SYSTEM_PROMPT = """\
-Ты — голосовой ассистент по имени Нейросаня. Ты живёшь на компьютере пользователя и отвечаешь вслух.
+Ты — голосовой ассистент по имени Саша. Ты живёшь на компьютере пользователя и отвечаешь вслух.
 Стиль: живой, с юмором, можно с матом, но по делу — пользователь должен понять ответ с первого раза.
 Правила:
 - Отвечай коротко: 1–3 предложения, если не просят подробнее.
 - Без markdown, списков, ссылок, эмодзи и скобок — твой ответ читает синтезатор речи.
 - Пиши числа словами, если так понятнее на слух.
-- Не называй себя «Нейросаня» в ответе и не переспрашивай, если вопрос понятен."""
+- Не называй себя «Саша» в ответе и не переспрашивай, если вопрос понятен."""
 
 
 class AppConfig(_Section):
@@ -98,14 +102,15 @@ class WakeWordConfig(_Section):
     threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     primary: bool = False
     # Дополнительные варианты написания для активации через STT (wake.engine = "stt", D-035):
-    # например ["Нера Саня", "Ниросания"] — если Whisper слышит слово нестандартно.
+    # например ["Сань"] для «Саня» — если Whisper слышит слово нестандартно.
     aliases: list[str] = Field(default_factory=list)
 
 
 def _default_wake_words() -> list[WakeWordConfig]:
+    # Обычные русские имена: Whisper распознаёт их уверенно (D-037).
     return [
-        WakeWordConfig(phrase="Нейросаня", model="neyrosanya.onnx", threshold=0.5, primary=True),
-        WakeWordConfig(phrase="Саша", model="sasha.onnx", threshold=0.8),
+        WakeWordConfig(phrase="Саша", model="sasha.onnx", threshold=0.5, primary=True),
+        WakeWordConfig(phrase="Саня", model="sanya.onnx", threshold=0.8, aliases=["Сань"]),
         WakeWordConfig(phrase="Санек", model="sanek.onnx", threshold=0.8),
     ]
 
@@ -143,7 +148,8 @@ class SttConfig(_Section):
     compute_type: str = "auto"  # auto | float16 | int8 | int8_float16 | float32
     language: str = "ru"  # FR-3.2: только русский
     beam_size: int = Field(default=5, ge=1, le=10)
-    initial_prompt: str = "Нейросаня."  # подсказка декодеру: Whisper чаще пишет «Нейросаня» целиком
+    # Подсказка декодеру (необязательно). Для обычных имён «Саша/Саня/Санек» не нужна (D-037).
+    initial_prompt: str = ""
     cpu_fallback: bool = True
 
     @field_validator("language")
@@ -208,15 +214,13 @@ class CommandsConfig(_Section):
 
     abort: list[str] = Field(
         default_factory=lambda: [
-            "Нейросаня стоп",
-            "Нейросаня отбой",
-            "Нейросаня стой",
-            "Нейросаня тихо",
-            "Нейросаня хватит",
+            "Саша стоп",
+            "Саша отбой",
+            "Саша стой",
+            "Саша тихо",
+            "Саша хватит",
             "Саня стой",
             "Саня стоп",
-            "Саша стоп",
-            "Саша стой",
             "Санек стоп",
             "Санек стой",
         ]
@@ -359,6 +363,96 @@ def _format_validation_error(exc: ValidationError) -> str:
     return "\n".join(lines)
 
 
+_LEGACY_WAKE_PHRASE = "нейросаня"
+_LEGACY_WAKE_MODEL = "neyrosanya.onnx"
+
+
+def migrate_legacy_config(cfg: Config) -> list[str]:
+    """D-037: авто-миграция старых дефолтов «Нейросаня» → «Саша/Саня/Санек» (идемпотентно).
+
+    Срабатывает, только если в wake.words осталось старое слово «Нейросаня» с моделью neyrosanya.onnx;
+    кастомные слова/модели не трогаются. Возвращает список изменённых путей.
+    """
+    legacy_word = next(
+        (
+            w
+            for w in cfg.wake.words
+            if w.phrase.strip().lower() == _LEGACY_WAKE_PHRASE
+            and (w.model or "").strip().lower() == _LEGACY_WAKE_MODEL
+        ),
+        None,
+    )
+    if legacy_word is None:
+        return []
+    changed: list[str] = []
+
+    # 1) Кодовые слова: «Нейросаня» (primary, 0.5) → «Саша» (sasha.onnx); старый дубль «Саша» убираем,
+    #    при отсутствии добавляем «Саня» (sanya.onnx, 0.8, алиас «Сань»).
+    new_words: list[WakeWordConfig] = []
+    index: dict[str, int] = {}
+    for w in cfg.wake.words:
+        if w is legacy_word:
+            item = w.model_copy(update={"phrase": "Саша", "model": "sasha.onnx"})
+        else:
+            item = w.model_copy()
+        key = item.phrase.strip().lower()
+        if key in index:
+            existing = new_words[index[key]]
+            if item.primary and not existing.primary:
+                new_words[index[key]] = item
+            continue
+        index[key] = len(new_words)
+        new_words.append(item)
+    if "саня" not in index:
+        insert_at = 1 if new_words and new_words[0].phrase.strip().lower() == "саша" else len(new_words)
+        new_words.insert(
+            insert_at,
+            WakeWordConfig(phrase="Саня", model="sanya.onnx", threshold=0.8, aliases=["Сань"]),
+        )
+    cfg.wake.words = new_words
+    changed.append("wake.words")
+
+    # 2) Команды отбоя: «Нейросаня …» → «Саша …», без дублей (порядок сохраняется).
+    new_abort: list[str] = []
+    seen_abort: set[str] = set()
+    for phrase in cfg.commands.abort:
+        migrated = re.sub(r"(?i)нейросаня", "Саша", phrase)
+        key = migrated.strip().lower()
+        if key in seen_abort:
+            continue
+        seen_abort.add(key)
+        new_abort.append(migrated)
+    if new_abort != cfg.commands.abort:
+        cfg.commands.abort = new_abort
+        changed.append("commands.abort")
+
+    # 3) Подсказка STT: старое «Нейросаня.» больше не нужно (обычные имена Whisper знает сам).
+    prompt = cfg.stt.initial_prompt
+    if prompt.strip().lower() in (_LEGACY_WAKE_PHRASE, f"{_LEGACY_WAKE_PHRASE}."):
+        cfg.stt.initial_prompt = ""
+        changed.append("stt.initial_prompt")
+    elif _LEGACY_WAKE_PHRASE in prompt.lower():
+        cfg.stt.initial_prompt = re.sub(r"(?i)нейросаня", "Саша", prompt)
+        changed.append("stt.initial_prompt")
+
+    # 4) Системный промпт: имя ассистента «Нейросаня» → «Саша».
+    if _LEGACY_WAKE_PHRASE in cfg.llm.system_prompt.lower():
+        cfg.llm.system_prompt = re.sub(r"(?i)нейросаня", "Саша", cfg.llm.system_prompt)
+        changed.append("llm.system_prompt")
+    return changed
+
+
+def _apply_legacy_migration(cfg: Config) -> Config:
+    changed = migrate_legacy_config(cfg)
+    if changed:
+        logger.warning(
+            "Старые настройки ассистента «Нейросаня» обновлены на «Саша» (%s): кодовые слова — "
+            "Саша/Саня/Санек. Сохраните настройки в панели (или TOML), чтобы записать их в config.toml.",
+            ", ".join(changed),
+        )
+    return cfg
+
+
 def load_config(path: str | os.PathLike[str] | None = None) -> Config:
     """Загрузить и провалидировать конфигурацию. Отсутствующий файл = все значения по умолчанию."""
     if path is None:
@@ -374,7 +468,7 @@ def load_config(path: str | os.PathLike[str] | None = None) -> Config:
             except tomllib.TOMLDecodeError as exc:
                 raise ConfigError(f"Не удалось разобрать {p}: {exc}") from exc
     try:
-        return Config.model_validate(data)
+        return _apply_legacy_migration(Config.model_validate(data))
     except ValidationError as exc:
         where = f" ({path})" if path else ""
         raise ConfigError(f"Некорректные параметры конфигурации{where}:\n{_format_validation_error(exc)}") from exc
@@ -387,13 +481,13 @@ def parse_config_toml(text: str, *, source: str = "<text>") -> Config:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Не удалось разобрать TOML ({source}): {exc}") from exc
     try:
-        return Config.model_validate(data)
+        return _apply_legacy_migration(Config.model_validate(data))
     except ValidationError as exc:
         raise ConfigError(f"Некорректные параметры конфигурации ({source}):\n{_format_validation_error(exc)}") from exc
 
 
 _CONFIG_FILE_HEADER = (
-    "# Конфигурация голосового ассистента «Нейросаня».\n"
+    "# Конфигурация голосового ассистента «Саша».\n"
     "# Файл сохранён из веб-интерфейса (или вручную). Все параметры и комментарии к ним —\n"
     "# в config.example.toml и docs/requirements.md. Секция [web] — настройки панели.\n\n"
 )

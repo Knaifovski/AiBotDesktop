@@ -67,7 +67,7 @@ async def test_stt_error_is_announced():
 
 
 async def test_wake_word_is_stripped_from_command():
-    h = Harness(stt_script=["Нейросаня, какая погода?"], llm_script=["Солнечно."])
+    h = Harness(stt_script=["Саша, какая погода?"], llm_script=["Солнечно."])
     async with h:
         h.push(*CMD_FRAMES)
         await h.wait_for(lambda: len(h.sessions.current.messages) == 2, msg="answer")
@@ -87,7 +87,7 @@ async def test_abort_during_speaking_by_stop_word():
             lambda: h.controller.state == State.SPEAKING and len(h.player.enqueued) >= 3,
             msg="speaking",
         )
-        # «Нейросаня» + окно проверки отбоя (640 мс = 8 кадров, первый — кадр кодового слова)
+        # «Саша» + окно проверки отбоя (640 мс = 8 кадров, первый — кадр кодового слова)
         h.push(WAKE, SPEECH, SPEECH, SPEECH, SPEECH, SPEECH, SPEECH, SPEECH)
         await h.wait_for(
             lambda: State.ABORTING in h.states_log and h.controller.state == State.IDLE,
@@ -160,7 +160,7 @@ async def test_voice_new_session_command():
 
 
 async def test_wake_word_only_aborts_with_beep():
-    h = Harness(stt_script=["Нейросаня"])
+    h = Harness(stt_script=["Саша"])
     async with h:
         h.push(*CMD_FRAMES)
         await h.wait_for(

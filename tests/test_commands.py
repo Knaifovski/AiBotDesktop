@@ -10,13 +10,13 @@ from voice_assistant.commands import (
 )
 from voice_assistant.config import CommandsConfig
 
-WAKE = ["Нейросаня", "Саша", "Санек"]
+WAKE = ["Саша", "Саня", "Сань", "Санек"]
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Нейросаня, СТОП!", "нейросаня стоп"),
+        ("Саша, СТОП!", "саша стоп"),
         ("Санёк   хватит", "санек хватит"),
         ("новый разговор…", "новый разговор"),
         ("", ""),
@@ -27,29 +27,34 @@ def test_normalize_text(text, expected):
 
 
 def test_phrase_similarity_basics():
-    assert phrase_similarity("Нейросаня стоп", "Нейросаня, стоп!") == 1.0
-    assert phrase_similarity("Нейросаня стоп", "Нейросаня стоп пожалуйста") >= 0.8
-    assert phrase_similarity("нейросаня стоп", "стоп") < 0.8
+    assert phrase_similarity("Саша стоп", "Саша, стоп!") == 1.0
+    assert phrase_similarity("Саша стоп", "Саша стоп пожалуйста") >= 0.8
+    assert phrase_similarity("саша стоп", "стоп") < 0.8
     assert phrase_similarity("новый разговор", "расскажи про новый разговор") < 0.8
     assert phrase_similarity("новый разговор", "новый разговор") == 1.0
 
 
 def test_fuzzy_tolerance():
-    # STT может расслышать «Нейросаня» как «Нейро Саня» или с искажением
-    assert phrase_similarity("Нейросаня стоп", "Нейро Саня стоп") >= 0.8
+    # STT может расслышать «Саша» как «Саш», «Санек» как «Саня»
+    assert phrase_similarity("Саша стоп", "Саш, стоп") >= 0.8
     assert phrase_similarity("Санек стой", "Саня стой") >= 0.8
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("Нейросаня, какая погода?", "какая погода?"),
+        ("Саша, какая погода?", "какая погода?"),
+        ("Саня, который час?", "который час?"),
+        ("Сань, включи свет", "включи свет"),
         ("Санек включи свет", "включи свет"),
-        ("Нейросаня", ""),
-        ("Нейросаня,", ""),
-        ("Нейро Саня, который час?", "который час?"),
+        ("Санёк, привет", "привет"),
+        ("Саша", ""),
+        ("Саша,", ""),
         ("Саша, расскажи анекдот", "расскажи анекдот"),
         ("просто команда", "просто команда"),
+        # имя в середине/в другом падеже не вырезается
+        ("расскажи про Сашу", "расскажи про Сашу"),
+        ("расскажи про Саню", "расскажи про Саню"),
     ],
 )
 def test_clean_command_text(text, expected):
@@ -58,9 +63,10 @@ def test_clean_command_text(text, expected):
 
 def test_abort_matching():
     m = CommandMatcher(CommandsConfig())
-    assert m.match_abort("Нейросаня, стоп!", wake_triggered=True) == "Нейросаня стоп"
-    assert m.match_abort("Нейросаня отбой", wake_triggered=True) == "Нейросаня отбой"
+    assert m.match_abort("Саша, стоп!", wake_triggered=True) == "Саша стоп"
+    assert m.match_abort("Саша отбой", wake_triggered=True) == "Саша отбой"
     assert m.match_abort("Саня стой", wake_triggered=True) == "Саня стой"
+    assert m.match_abort("Санек стоп", wake_triggered=True) == "Санек стоп"
     assert m.match_abort("стоп", wake_triggered=True) == "стоп"
     assert m.match_abort("Хватит, пожалуйста", wake_triggered=True) == "хватит"
     # без кодового слова и с выключенным allow_bare_stop — не срабатывает

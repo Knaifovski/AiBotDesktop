@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Нейросаня
+title Саша
 cd /d "%~dp0"
 
 where uv >nul 2>nul
@@ -17,7 +17,7 @@ if not exist "config.toml" (
   echo Создан config.toml из примера.
 )
 
-echo Запускаю Нейросаню… Браузер с панелью управления откроется сам.
+echo Запускаю Сашу… Браузер с панелью управления откроется сам.
 echo Чтобы остановить — закройте это окно или нажмите Ctrl+C.
 echo.
 uv run --extra all voice-assistant -c config.toml run

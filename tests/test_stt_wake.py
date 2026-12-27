@@ -11,7 +11,7 @@ from voice_assistant.commands import wake_word_match
 from voice_assistant.core.state import State
 from voice_assistant.core.stt_wake import SttWakeCapture
 
-WAKE_PHRASES = ["Нейросаня", "Саша", "Санек"]
+WAKE_PHRASES = ["Саша", "Саня", "Сань", "Санек"]  # дефолт v0.6.0 + алиас «Сань»
 
 
 # ---------- нечёткое сравнение «услышано ↔ кодовое слово» ----------
@@ -20,19 +20,17 @@ WAKE_PHRASES = ["Нейросаня", "Саша", "Санек"]
 @pytest.mark.parametrize(
     ("text", "expected_phrase", "expected_rest"),
     [
-        ("Нейросаня, какая погода?", "Нейросаня", "какая погода?"),
-        ("Нера, Саня, какая погода?", "Нейросаня", "какая погода?"),
-        ("Нейра, Саня, какая погода?", "Нейросаня", "какая погода?"),
-        ("Нейро Саня, какая погода?", "Нейросаня", "какая погода?"),
-        ("Неросаня какая погода", "Нейросаня", "какая погода"),
-        ("Нейросань, включи свет", "Нейросаня", "включи свет"),
-        ("Ниросания, какая погода?", "Нейросаня", "какая погода?"),  # реальный вывод faster-whisper tiny
-        ("Нырасаня, какая погода?", "Нейросаня", "какая погода?"),
-        ("Нейросаня", "Нейросаня", ""),
-        ("Нера, Саня", "Нейросаня", ""),
-        ("Эй, Нейросаня, расскажи анекдот", "Нейросаня", "расскажи анекдот"),
-        ("Саша, который час?", "Саша", "который час?"),
+        ("Саша, какая погода?", "Саша", "какая погода?"),
+        ("Саня, который час?", "Саня", "который час?"),
         ("Санек, привет", "Санек", "привет"),
+        ("Санёк, привет", "Санек", "привет"),  # normalize_text: ё→е
+        ("Саш, включи свет", "Саша", "включи свет"),  # «саш» ↔ «саша» ≈ 0.86
+        ("Сань, включи свет", "Сань", "включи свет"),  # алиас «Сань»
+        ("Эй, Саша, расскажи анекдот", "Саша", "расскажи анекдот"),
+        ("Саша", "Саша", ""),
+        ("Саня", "Саня", ""),
+        ("Санек", "Санек", ""),
+        ("Эй, Саня", "Саня", ""),
     ],
 )
 def test_wake_word_match_found(text, expected_phrase, expected_rest):
@@ -45,10 +43,14 @@ def test_wake_word_match_found(text, expected_phrase, expected_rest):
     "text",
     [
         "какая погода?",
-        "Саня, привет",  # просто имя не активирует «Нейросаня»
-        "Расскажи про Нейросаню",  # слово не в начале фразы (и не после вводного)
-        "Нейро",  # половина слова — мало
-        "Нейросеть, как дела?",  # похожее слово, но другой согласный скелет (нрст ≠ нрсн)
+        "каша на завтрак",
+        "Маша пришла",
+        "Таня дома",
+        "санки во дворе",  # раньше ложно срабатывало на «Санек» по согласному скелету «снк»
+        "сани стоят",
+        "Расскажи про Сашу",  # имя не в начале фразы (и не после вводного)
+        "Расскажи про Саню",
+        "Александр, привет",
         "",
     ],
 )
@@ -58,10 +60,36 @@ def test_wake_word_match_not_found(text):
     assert rest == text
 
 
+@pytest.mark.parametrize(
+    ("text", "expected_phrase", "expected_rest"),
+    [
+        # длинные/выдуманные слова по-прежнему матчатся нечётко через согласный скелет (≥4 согласных)
+        ("Нейросаня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нера, Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейра, Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейро Саня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Неросаня какая погода", "Нейросаня", "какая погода"),
+        ("Нейросань, включи свет", "Нейросаня", "включи свет"),
+        ("Ниросания, какая погода?", "Нейросаня", "какая погода?"),  # реальный вывод faster-whisper tiny
+        ("Нырасаня, какая погода?", "Нейросаня", "какая погода?"),
+        ("Нейросаня", "Нейросаня", ""),
+        ("Нера, Саня", "Нейросаня", ""),
+        ("Эй, Нейросаня, расскажи анекдот", "Нейросаня", "расскажи анекдот"),
+    ],
+)
+def test_wake_word_match_fuzzy_long_word_uses_consonant_skeleton(text, expected_phrase, expected_rest):
+    phrase, rest = wake_word_match(text, ["Нейросаня"])
+    assert phrase == expected_phrase
+    assert rest == expected_rest
+
+
 def test_wake_word_match_threshold_respected():
-    # «Нейра, Саня» ≈ 0.89, «Нера, Саня» ≈ 0.94: при высоком пороге 0.95 не срабатывает
-    assert wake_word_match("Нера, Саня", WAKE_PHRASES, threshold=0.95)[0] is None
-    assert wake_word_match("Нейросаня", WAKE_PHRASES, threshold=0.99)[0] == "Нейросаня"
+    # «Саш» ↔ «Саша» ≈ 0.86: при высоком пороге 0.9 не срабатывает, точное слово — срабатывает
+    assert wake_word_match("Саш, какая погода?", WAKE_PHRASES, threshold=0.9)[0] is None
+    assert wake_word_match("Саша, какая погода?", WAKE_PHRASES, threshold=0.99)[0] == "Саша"
+    # «Нейра, Саня» ≈ 0.89, «Нера, Саня» ≈ 0.94: при пороге 0.95 не срабатывает
+    assert wake_word_match("Нера, Саня", ["Нейросаня"], threshold=0.95)[0] is None
+    assert wake_word_match("Нейросаня", ["Нейросаня"], threshold=0.99)[0] == "Нейросаня"
 
 
 # ---------- захват окна фразы (VAD) ----------
@@ -141,8 +169,8 @@ def _wake_window_frames() -> list[float]:
 
 
 async def test_stt_wake_phrase_with_command_goes_straight_to_llm():
-    # «Нера, Саня, какая погода?» одной фразой: STT один раз, команда сразу в LLM, без LISTENING
-    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Нера, Саня, какая погода?"], llm_script=["Солнечно."])
+    # «Саша, какая погода?» одной фразой: STT один раз, команда сразу в LLM, без LISTENING
+    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Саша, какая погода?"], llm_script=["Солнечно."])
     async with h:
         h.push(*_wake_window_frames())
         await h.wait_for(
@@ -160,8 +188,8 @@ async def test_stt_wake_phrase_with_command_goes_straight_to_llm():
 
 
 async def test_stt_wake_word_only_then_command():
-    # «Нера, Саня» → блип и обычная запись команды → второй STT → ответ
-    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Нера, Саня", "какая погода?"], llm_script=["Солнечно."])
+    # «Саня» → блип и обычная запись команды → второй STT → ответ
+    h = Harness(cfg=_stt_wake_cfg(), null_wake=True, stt_script=["Саня", "какая погода?"], llm_script=["Солнечно."])
     async with h:
         h.push(*_wake_window_frames())
         await h.wait_for(lambda: h.controller.state == State.LISTENING, msg="listening after wake only")
@@ -205,7 +233,7 @@ def _fallback_cfg():
 
 
 async def test_openwakeword_without_models_falls_back_to_stt():
-    h = Harness(cfg=_fallback_cfg(), null_wake=True, stt_script=["Нера, Саня, какая погода?"], llm_script=["Солнечно."])
+    h = Harness(cfg=_fallback_cfg(), null_wake=True, stt_script=["Санёк, какая погода?"], llm_script=["Солнечно."])
     async with h:
         assert h.controller._stt_wake is not None  # noqa: SLF001 - фолбэк включил STT-активацию
         h.push(*_wake_window_frames())
@@ -216,8 +244,8 @@ async def test_openwakeword_without_models_falls_back_to_stt():
         assert h.sessions.current.messages[0].content == "какая погода?"
         lw = h.controller.last_wake
         assert lw is not None and lw["ok"] is True
-        assert lw["matched"] == "Нейросаня" and lw["canonical"] == "Нейросаня"
-        assert lw["text"] == "Нера, Саня, какая погода?"
+        assert lw["matched"] == "Санек" and lw["canonical"] == "Санек"
+        assert lw["text"] == "Санёк, какая погода?"
         assert lw["remainder"] == "какая погода?"
         assert lw["error"] is None
 
@@ -231,11 +259,11 @@ async def test_stt_wake_alias_maps_to_canonical_phrase():
             "stt_max_window_s": 5.0,
             "words": [
                 {
-                    "phrase": "Нейросаня",
-                    "model": "neyrosanya.onnx",
+                    "phrase": "Саша",
+                    "model": "sasha.onnx",
                     "threshold": 0.5,
                     "primary": True,
-                    "aliases": ["Санечка", "Неросаня"],
+                    "aliases": ["Санечка", "Сашка"],
                 }
             ],
         }
@@ -251,7 +279,7 @@ async def test_stt_wake_alias_maps_to_canonical_phrase():
         lw = h.controller.last_wake
         assert lw is not None and lw["ok"] is True
         assert lw["matched"] == "Санечка"  # совпал алиас
-        assert lw["canonical"] == "Нейросаня"  # в логе/диагностике — основное слово
+        assert lw["canonical"] == "Саша"  # в логе/диагностике — основное слово
         assert h.llm.calls[0][-1]["content"] == "какая погода?"
 
 
@@ -260,7 +288,7 @@ async def test_stt_wake_abort_by_stop_word_during_speaking():
     h = Harness(
         cfg=_stt_wake_cfg(),
         null_wake=True,
-        stt_script=["Нейросаня, какая погода?", "стоп"],
+        stt_script=["Саша, какая погода?", "стоп"],
         llm_script=["Солнечно. ", "Плюс двадцать."],
         block_player=True,
     )

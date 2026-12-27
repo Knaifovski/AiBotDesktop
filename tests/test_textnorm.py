@@ -43,11 +43,5 @@ def test_emojis_removed():
     assert normalize_for_tts("Отлично 👍🏻, работает") == "Отлично, работает"
 
 
-def test_neirosanya_pronunciation():
-    assert normalize_for_tts("Нейросаня готова") == "Нейро Саня готова"
-    assert normalize_for_tts("спроси у Нейросани") == "спроси у Нейро Сани"
-    assert normalize_for_tts("скажу Нейросане") == "скажу Нейро Сане"
-
-
 def test_whitespace_collapsed():
     assert normalize_for_tts("Привет,\n\nмир  !   Как дела ?") == "Привет, мир! Как дела?"

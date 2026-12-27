@@ -1,12 +1,12 @@
 # Статус реализации
 
-Версия 0.5.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
+Версия 0.6.0. Легенда: ✅ реализовано и покрыто тестами/проверкой; 🟡 реализовано, но требует проверки на целевом
 оборудовании (Windows + RTX 4070, живой микрофон); ⏳ отложено (см. [deferred.md](deferred.md));
 ❌ не сделано.
 
 ## Сводка
 
-- 168 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 22 — веб-API/панель).
+- 186 автотестов (`uv run pytest`, ~5 с), без звуковой карты, GPU и API-ключа (из них 22 — веб-API/панель).
 - Реально (на macOS arm64) проверены: openWakeWord с настоящей моделью, Silero VAD (ONNX), faster-whisper
   (`tiny`, CPU), Silero TTS (`v5_6_ru` и `v4_ru`, `xenia`), сквозной прогон `run --wav` в echo-режиме, открытие микрофона
   и корректное завершение по SIGINT, OpenAI-совместимый стриминг против локального мок-сервера.
@@ -19,7 +19,7 @@
   подтверждения, сохранение настроек, проба микрофона из UI, проверка LLM с заведомо неверным ключом
   (реальный 401 DeepSeek показан в панели), ошибка TOML в тосте, hash-навигация; ошибок в консоли браузера нет.
 - Не проверено (нужен целевой ПК): CUDA-путь faster-whisper и авто-подключение DLL nvidia-* на Windows,
-  модели кодовых слов «Нейросаня/Саша/Санек», задержки и RAM (NFR-1/2/6), живой микрофон+наушники, реальный
+  модели кодовых слов «Саша/Саня/Санек», задержки и RAM (NFR-1/2/6), живой микрофон+наушники, реальный
   DeepSeek API с валидным ключом, трей и хоткеи на Windows (включая `Ctrl+Alt+Space`), `start.bat`.
   Чек-лист — [m0-checklist.md](m0-checklist.md).
 
@@ -30,7 +30,7 @@
 | ID | Статус | Где | Чем подтверждено |
 |---|---|---|---|
 | FR-1.1 | ✅ / 🟡 Windows | `audio/capture.py` (`SoundDeviceSource`: родная частота устройства → `FrameResampler` → кадры 16 кГц/80 мс), `core/controller.py` | smoke на macOS: `Микрофон открыт: устройство #3, 48000 Гц → 16000 Гц (ресемплинг)`; `tests/test_capture.py` (эмуляция Windows-устройства, отвергающего 16 кГц: открытие на 48 кГц, fallback на 44.1 кГц, понятная ошибка); реальный Windows — M0 |
-| FR-1.2 | 🟡 | `wake/openwakeword_engine.py`, `config.py` (`wake.words`) | движок проверен на реальной модели openWakeWord; модели «Нейросаня/Саша/Санек» — M0 |
+| FR-1.2 | 🟡 | `wake/openwakeword_engine.py`, `config.py` (`wake.words`: «Саша»/`sasha.onnx` 0.5 primary, «Саня»/`sanya.onnx` 0.8 алиас «Сань», «Санек»/`sanek.onnx` 0.8; D-037) | движок проверен на реальной модели openWakeWord; модели «Саша/Саня/Санек» — M0; дефолты — `test_config.py::test_defaults_when_file_missing` |
 | FR-1.3 | ✅ | `wake/openwakeword_engine.py` | ONNX локально; сеть не используется |
 | FR-1.4 | ✅ | `Config.wake.words[].threshold`, `apply_thresholds` | `test_config`, hot-reload порогов |
 | FR-1.5 | ✅ | `audio/devices.py` (`resolve_device`, `list_devices`) | CLI `list-devices`; выбор по имени/индексу |
@@ -39,7 +39,7 @@
 | FR-1.8 | ✅ | `_feed_abort_detection`, KWS во всех состояниях | `test_abort_during_speaking_by_stop_word` |
 | FR-1.9 | ✅ | `audio/beep.py`, `_play_beep` | `test_wake_word_only_aborts_with_beep` (два разных блипа) |
 | FR-1.10 | ✅ | `core/recorder.py` (преролл), наушники | `test_recorder.py::test_preroll_speech_is_ignored` |
-| FR-1.12 | ✅ / 🟡 Windows | `core/stt_wake.py` (`SttWakeCapture`), `commands.wake_word_match` (согласный скелет), `Controller._evaluate_stt_wake` / `_process_recognized_text` / `last_wake`, `wake.factory` (`engine = "stt"` по умолчанию, авто-фолбэк `openwakeword` → `stt` при отсутствии моделей, `aliases`, D-035), VAD-отбой в STT-режиме; UI: движок `stt` в «Командах», баннер фолбэка, чип диагностики «Активация/Услышано», `no-cache` для `index.html` | `tests/test_stt_wake.py` (29 тестов: «Нера, Саня», «Нейра, Саня», «Ниросания», «Нейросань» → «Нейросаня»; «Саня», «Нейро», «Нейросеть», «Расскажи про Нейросаню» → нет; захват окна с пре-роллом, отброс шума, лимит окна; контроллер: команда одной фразой → сразу LLM, только кодовое слово → запись → ответ, без кодового слова — игнор, отбой «стоп» во время ответа; фолбэк `openwakeword` без моделей → ответ через STT; алиас «Санечка» → каноническое «Нейросаня»; `last_wake` при совпадении/несовпадении), `tests/test_wake_factory.py` (5 тестов: `missing_wake_models`, `effective_wake_engine`, фолбэк-предупреждение, INFO для stt, алиасы). Живой WAV-реплей: Whisper tiny услышал «Ниросания, какая погода?» → кодовое слово «Нейросаня» → `[echo] какая погода?`; с конфигом `engine = "openwakeword"` без моделей — предупреждение о фолбэке → `STT-активация: услышал «Ниросаня, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `[echo] какая погода?`. Реальный микрофон/GPU на Windows — M0 |
+| FR-1.12 | ✅ / 🟡 Windows | `core/stt_wake.py` (`SttWakeCapture`), `commands.wake_word_match` (согласный скелет только при ≥4 согласных, D-037), `Controller._evaluate_stt_wake` / `_process_recognized_text` / `last_wake`, `wake.factory` (`engine = "stt"` по умолчанию, авто-фолбэк `openwakeword` → `stt`, `aliases`; D-035), VAD-отбой в STT-режиме; UI: движок `stt` в «Командах», баннер фолбэка, чип диагностики, `no-cache` для `index.html` | `tests/test_stt_wake.py` (42 теста: «Саша/Саня/Санек/Санёк/Саш/Сань» → активация, «Саня, который час?» → сразу команда; «каша», «Маша», «Таня», «санки во дворе», «сани», «Расскажи про Сашу/Саню» → нет; длинные слова через скелет («Нейросаня»/«Ниросания» и др.); захват окна с пре-роллом, отброс шума, лимит; контроллер: фраза с командой → сразу LLM, только кодовое слово → запись → ответ, без кодового слова — игнор, отбой «стоп» во время ответа; фолбэк `openwakeword` без моделей → «Санёк, какая погода?» → `matched=Санек`; алиас «Санечка» → каноническое «Саша»; `last_wake`), `tests/test_wake_factory.py` (5 тестов: `missing_wake_models`, `effective_wake_engine`, фолбэк, INFO для stt, алиасы). Живой WAV-реплей (v0.6.0): Silero `say "Саша, какая погода?"` → Whisper tiny `«Саша какая погода?»` → `Кодовое слово (STT): «Саша»` → `Команда вместе с кодовым словом: «какая погода?»` → `[echo] какая погода?`, код 0. Реальный микрофон/GPU на Windows — M0 |
 
 ### FR-2. Запись команды
 
@@ -50,7 +50,7 @@
 | FR-2.3 | ✅ | `CommandRecorder` (`max_record_s`) | `test_max_duration_limit` |
 | FR-2.4 | ✅ | `_handle_wake_hit` (повтор слова → `wake_repeat`), хоткей `abort` | `test_repeat_wake_word_finishes_recording_early` |
 | FR-2.5 | ✅ | `app.save_audio_debug`, `_save_debug_audio` | код + WAV-писатель (`tests/test_textnorm` не затрагивает; `write_wav` используется в CLI) |
-| FR-2.6 | ✅ | `commands.py`, `_process_command`, `_abort` | `test_abort_phrase_without_wake_word_in_command_aborts` |
+| FR-2.6 | ✅ | `commands.py`, `_process_command`, `_abort`; дефолты «Саша стоп/отбой/стой/тихо/хватит», «Саня стой/стоп», «Санек стоп/стой» (D-037) | `test_abort_phrase_without_wake_word_in_command_aborts`, `tests/test_commands.py` (20 тестов: normalize, fuzzy, чистка «Саша, какая погода?», «расскажи про Сашу» не вырезается, отбой/новая сессия) |
 | FR-2.7 | ✅ | `_abort` из `LISTENING`/`PROCESSING`/`SPEAKING` | `test_abort_during_speaking_by_stop_word`, `test_hotkey_abort_during_processing_rolls_back_turn` |
 | FR-2.8 | ✅ | `_abort` → блип отбоя (440 Гц/180 мс) | `test_wake_word_only_aborts_with_beep` |
 | FR-2.9 | ✅ | `CommandRecorder` (`no_speech_timeout_ms`), `_finish_recording` | `test_no_speech_timeout`, `test_no_speech_returns_to_idle` |
@@ -96,7 +96,7 @@
 | FR-5.5 | ✅ | `player.stop()` из `_abort` | `test_player.py::test_stop_interrupts…`, `test_abort_during_speaking…` |
 | FR-5.6 | ✅ | `_run_llm_and_speak` (`tts_failed`), `_speak_plain` | `test_tts_failure_does_not_hang` |
 | FR-5.7 | ✅ | очередь «чанкер → синтез → плеер» | `test_happy_path` (два сегмента, `SPEAKING` на первом) |
-| FR-5.8 | ✅ | `textnorm.py` | `test_textnorm.py` (14 тестов) |
+| FR-5.8 | ✅ | `textnorm.py` (без замены «Нейросаня» → «Нейро Саня» — убрана в v0.6.0, D-037; знаки `? !` сохраняются) | `test_textnorm.py` (14 тестов) |
 
 ### FR-6. Воспроизведение и прерывание
 
@@ -118,7 +118,7 @@
 | FR-7.1 | ✅ | `config.py`, `config.example.toml` | `test_unknown_key_is_reported` |
 | FR-7.2 | ✅ | `ConfigWatcher`, `apply_config` | `test_config_watcher_reloads_and_reports_errors`, `test_restart_required_changes` |
 | FR-7.3 | ✅ | pydantic-валидация, `ConfigError`, `check-config` | `test_invalid_values_are_reported`, CLI `check-config` |
-| FR-7.4 | ✅ | дефолты у всех полей; отсутствие файла = defaults | `test_defaults_when_file_missing` |
+| FR-7.4 | ✅ | дефолты у всех полей; отсутствие файла = defaults; авто-миграция старых дефолтов «Нейросаня» → «Саша/Саня/Санек» (`migrate_legacy_config` в `load_config`/`parse_config_toml`, D-037, идемпотентно, кастом не трогается) | `test_defaults_when_file_missing`, `test_legacy_neirosanya_config_is_migrated`, `test_custom_config_is_not_migrated` |
 | FR-7.5 | ✅ | все секции конфига | `config.example.toml` |
 
 ### FR-8. Логирование и отладка
@@ -191,6 +191,7 @@
 | STT-активация (v0.4.0) | `tests/test_stt_wake.py` (см. FR-1.12); живой прогон `run --wav` с фразой «Нейросаня, какая погода?» (macOS `say` → WAV): в логе `STT-активация: услышал «Ниросания, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `Команда вместе с кодовым словом: «какая погода?»` → `[echo] какая погода?`; JS-синтаксис и id сверены |
 | Активация «из коробки» (v0.4.1) | `tests/test_wake_factory.py` (5 тестов) + `test_stt_wake.py::test_openwakeword_without_models_falls_back_to_stt`, `test_stt_wake_alias_maps_to_canonical_phrase` + `test_web.py::test_state_reports_stt_fallback_when_wake_models_missing`; живой `run --wav` с конфигом как у пользователя (`engine = "openwakeword"`, моделей нет, `stt.model = tiny`, CPU): `Модели кодовых слов не найдены … включаю активацию через распознавание речи (STT)` → `STT-активация: услышал «Ниросаня, какая погода?»` → `Кодовое слово (STT): «Нейросаня»` → `[echo] какая погода?`, код 0; `initial_prompt = "Нейросаня."` на tiny: «Ниросания» → «Ниросаня», фраза без кодового слова распознана без искажений |
 | Голос Silero v5_6_ru (v0.5.0) | `tests/test_tts.py` (+4: дефолт `v5_6_ru`, `v5_6_ru.pt` + `*.partial` не трогают `v4_ru.pt`, откат `_apply` без флагов, переключение `v4_ru` → `v5_6_ru` на лету), `test_config.py` (дефолт модели и `tts.model` в горячих), `test_web.py::test_put_config_tts_model_is_hot_change`; живой `voice-assistant say "Привет! Я Нейросаня. Как у тебя дела?"` (macOS, CPU): `Silero TTS загружен: v5_6_ru`, 3.74 с звука 48 кГц (v4_ru — 2.90 с); после загрузки синтез 0.03–0.4 с; кэш `.../src/silero/model/v5_6_ru.pt`; JS-синтаксис и id сверены |
+| Ассистент «Саша» и слова «Саша/Саня/Санек» (v0.6.0) | `tests/test_stt_wake.py` (42 теста: короткие имена, алиас «Сань», «Санёк»→«Санек», «Саш»→«Саша», ложные «санки/каша/Маша/Таня» не срабатывают, длинные слова через скелет), `tests/test_commands.py` (20 тестов: «Саша стоп», «Саня стой», чистка команд), `tests/test_config.py` (дефолты, миграция `LEGACY_TOML`, кастом не трогается, идемпотентность), `test_wake_factory.py`, `test_web.py` (HTML без «Нейросаня», `wake_models_missing` = sasha/sanya/sanek, тестовая фраза TTS «Привет! Я Саша»); живой `run --wav` (echo, stt tiny CPU): Silero `say "Саша, какая погода?"` → `STT-активация: услышал «Саша какая погода?»` → `Кодовое слово (STT): «Саша»` → `[echo] какая погода?`, код 0; `check-config` на старом конфиге: `Старые настройки ассистента «Нейросаня» обновлены на «Саша» (wake.words, commands.abort, stt.initial_prompt, llm.system_prompt)` → `слова: Саша (0.5), Саня (0.8), Санек (0.8)`; JS-синтаксис и id сверены |
 | Восстановление Silero TTS (v0.3.4) | `tests/test_tts.py` (6 тестов: маркеры «PytorchStreamReader … central directory», кандидаты на удаление — целевой `v4_ru.pt` + `*.partial`, чужая `v3_ru.pt` не тронута; повторная загрузка после удаления; `TtsError` с путём при неудачном повторе; нет повтора на HTTP 503); живой smoke на macOS: `voice-assistant say …` → 1.29 с звука за 3.45 с |
 | Родная частота аудиоустройств (v0.3.3) | `tests/test_capture.py` (6 тестов: SoundDeviceSource на 48 кГц при запрете 16 кГц → кадры `(1280,)`; fallback 96→48→44.1 кГц; ошибка «ни на одной частоте»; `FrameResampler` 48k→16k и passthrough/flush; `probe_microphone` открывает 48 кГц → возвращает 16 кГц), `test_player.py::test_output_resamples_to_stream_native_rate` (поток 44.1 кГц); живой smoke на macOS: лог `48000 Гц → 16000 Гц (ресемплинг)`, `/api/audio/mic-probe` 200 (15 уровней за 1.5 с), `audio_error: None` |
 | Устойчивость и хоткеи (v0.3.2) | `test_microphone_start_failure_keeps_controller_alive` (микрофон не открылся → приложение живо, `audio_error` выставлен, UI-события работают), `test_restart_audio_failure_sets_audio_error`, `tests/test_hotkeys.py` (`normalize_hotkey`: `space` → `<space>`), `audio_error` в `/api/state`; JS-синтаксис и id сверены |
@@ -211,7 +212,7 @@
 
 ```bash
 uv sync --extra all --extra dev     # всё, включая тяжёлые движки
-uv run pytest                        # 168 тестов
+uv run pytest                        # 186 тестов
 uv run voice-assistant -c config.toml check-config
 uv run voice-assistant -c config.toml run
 ```

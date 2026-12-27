@@ -661,7 +661,7 @@ class Controller:
             self._finish_command_task()
 
     async def _process_recognized_text(self, text: str, timings: dict[str, float]) -> None:
-        """Команда уже распознана заранее (STT-активация: «Нейросаня, какая погода?» одной фразой)."""
+        """Команда уже распознана заранее (STT-активация: «Саша, какая погода?» одной фразой)."""
         try:
             self._log.info("Команда из STT-активации: «%s»", text)
             await self._apply_command_text(text, timings)

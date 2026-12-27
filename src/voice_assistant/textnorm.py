@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_NEIROSANYA_RE = re.compile(r"(?i)нейросан([яюией])")
 _NUMBER_RE = re.compile(r"(\d+(?:[.,]\d+)?)(?:\s*(%|₽))?")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _BARE_URL_RE = re.compile(r"https?://\S+")
@@ -130,7 +129,6 @@ def normalize_for_tts(text: str) -> str:
     t = t.replace("**", "").replace("__", "").replace("*", "")
     t = _WORD_BOUNDARY_UNDERSCORE_RE.sub("", t)
 
-    t = _NEIROSANYA_RE.sub(lambda m: "Нейро Сан" + m.group(1), t)
     t = _NUMBER_RE.sub(lambda m: _number_to_words(m.group(1), m.group(2)), t)
 
     t = "".join(ch for ch in t if _is_speakable_char(ch))

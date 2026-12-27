@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 
 import pytest
@@ -12,6 +13,7 @@ from voice_assistant.config import (
     dump_config_toml,
     load_config,
     load_or_create_token,
+    migrate_legacy_config,
     parse_config_toml,
     restart_required_changes,
     save_config_file,
@@ -23,12 +25,17 @@ def test_defaults_when_file_missing(tmp_path):
     cfg = load_config(tmp_path / "nope.toml")
     # с v0.4.1 движок по умолчанию — stt (активация через распознавание речи, без обучения моделей)
     assert cfg.wake.engine == "stt"
-    assert [w.phrase for w in cfg.wake.words] == ["Нейросаня", "Саша", "Санек"]
-    assert cfg.wake.words[0].aliases == []
-    assert cfg.wake.words[0].threshold < cfg.wake.words[1].threshold
+    # с v0.6.0 (D-037) кодовые слова — обычные имена: Саша (основное), Саня, Санек
+    assert [w.phrase for w in cfg.wake.words] == ["Саша", "Саня", "Санек"]
+    assert [w.model for w in cfg.wake.words] == ["sasha.onnx", "sanya.onnx", "sanek.onnx"]
+    assert cfg.wake.words[0].primary is True and cfg.wake.words[0].threshold == 0.5
+    assert cfg.wake.words[1].threshold == 0.8 and cfg.wake.words[1].aliases == ["Сань"]
+    assert cfg.wake.words[2].threshold == 0.8
     assert cfg.stt.language == "ru"
-    assert cfg.stt.initial_prompt == "Нейросаня."
+    assert cfg.stt.initial_prompt == ""
     assert cfg.llm.model == "deepseek-chat"
+    assert "по имени Саша" in cfg.llm.system_prompt and "Нейросаня" not in cfg.llm.system_prompt
+    assert cfg.commands.abort[0] == "Саша стоп" and not any("Нейросаня" in a for a in cfg.commands.abort)
     assert cfg.commands.allow_bare_stop is False
     assert cfg.tts.speaker == "xenia"
     assert cfg.tts.model == "v5_6_ru"
@@ -56,7 +63,101 @@ threshold = 0.6
     assert cfg.llm.model == "other-model"
     assert cfg.llm.max_tokens == 128
     assert cfg.llm.temperature == 0.8  # значение по умолчанию
-    assert len(cfg.wake.words) == 1 and cfg.wake.words[0].threshold == 0.6
+    # кастомное слово (без модели neyrosanya.onnx) миграция не трогает
+    assert len(cfg.wake.words) == 1
+    assert cfg.wake.words[0].phrase == "Нейросаня" and cfg.wake.words[0].threshold == 0.6
+
+
+LEGACY_TOML = """
+[wake]
+engine = "stt"
+
+[[wake.words]]
+phrase = "Нейросаня"
+model = "neyrosanya.onnx"
+threshold = 0.5
+primary = true
+aliases = []
+
+[[wake.words]]
+phrase = "Саша"
+model = "sasha.onnx"
+threshold = 0.8
+
+[[wake.words]]
+phrase = "Санек"
+model = "sanek.onnx"
+threshold = 0.8
+
+[stt]
+initial_prompt = "Нейросаня."
+
+[llm]
+system_prompt = \"\"\"
+Ты — голосовой ассистент по имени Нейросаня. Ты живёшь на компьютере пользователя и отвечаешь вслух.
+- Не называй себя «Нейросаня» в ответе и не переспрашивай, если вопрос понятен.
+\"\"\"
+
+[commands]
+abort = ["Нейросаня стоп", "Нейросаня отбой", "Нейросаня стой", "Нейросаня тихо", "Нейросаня хватит", "Саня стой", "Саня стоп", "Саша стоп", "Саша стой", "Санек стоп", "Санек стой"]
+"""
+
+
+def test_legacy_neirosanya_config_is_migrated(tmp_path, caplog):
+    p = tmp_path / "config.toml"
+    p.write_text(LEGACY_TOML, encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="voice_assistant.config"):
+        cfg = load_config(p)
+    assert [w.phrase for w in cfg.wake.words] == ["Саша", "Саня", "Санек"]
+    assert [w.model for w in cfg.wake.words] == ["sasha.onnx", "sanya.onnx", "sanek.onnx"]
+    assert cfg.wake.words[0].primary is True and cfg.wake.words[0].threshold == 0.5  # порог основного сохранён
+    assert cfg.wake.words[1].threshold == 0.8 and cfg.wake.words[1].aliases == ["Сань"]
+    assert cfg.wake.words[2].threshold == 0.8
+    assert cfg.stt.initial_prompt == ""
+    assert "по имени Саша" in cfg.llm.system_prompt and "Нейросаня" not in cfg.llm.system_prompt
+    assert cfg.commands.abort == Config().commands.abort  # Нейросаня → Саша, дубли убраны
+    assert len(cfg.commands.abort) == len({a.lower() for a in cfg.commands.abort})
+    assert any("Старые настройки" in r.getMessage() for r in caplog.records)
+    # идемпотентно: повторная миграция уже ничего не меняет
+    assert migrate_legacy_config(cfg) == []
+
+    # тот же результат при разборе TOML-текста (редактор панели / PUT raw)
+    cfg2 = parse_config_toml(LEGACY_TOML)
+    assert cfg2 == cfg
+
+
+def test_custom_config_is_not_migrated():
+    toml = """
+[wake]
+engine = "stt"
+
+[[wake.words]]
+phrase = "Алиса"
+model = "alice.onnx"
+threshold = 0.5
+primary = true
+
+[[wake.words]]
+phrase = "Нейросаня"
+model = "custom.onnx"
+threshold = 0.7
+
+[stt]
+initial_prompt = "Алиса."
+
+[llm]
+system_prompt = "Ты — голосовой ассистент по имени Алиса."
+
+[commands]
+abort = ["Алиса стоп", "Нейросаня стоп"]
+"""
+    cfg = parse_config_toml(toml)
+    assert [w.phrase for w in cfg.wake.words] == ["Алиса", "Нейросаня"]
+    assert cfg.wake.words[1].model == "custom.onnx"
+    assert cfg.stt.initial_prompt == "Алиса."
+    assert "по имени Алиса" in cfg.llm.system_prompt
+    assert cfg.commands.abort == ["Алиса стоп", "Нейросаня стоп"]
+    assert migrate_legacy_config(cfg) == []
 
 
 def test_unknown_key_is_reported(tmp_path):
@@ -119,11 +220,11 @@ def test_dump_parse_roundtrip(tmp_path):
     cfg.llm.system_prompt = "Строка 1\nСтрока 2 с \"кавычками\""
     cfg.tts.speaker = "aidar"
     cfg.tts.speed = 1.15
-    cfg.wake.words = [WakeWordConfig(phrase="Нейросаня", model="neyrosanya.onnx", threshold=0.6, primary=True)]
+    cfg.wake.words = [WakeWordConfig(phrase="Саша", model="sasha.onnx", threshold=0.6, primary=True)]
     cfg.web.port = 9000
-    cfg.commands.abort = ["Нейросаня стоп", "Саня стой"]
+    cfg.commands.abort = ["Саша стоп", "Саня стой"]
     text = dump_config_toml(cfg)
-    assert 'phrase = "Нейросаня"' in text and "[web]" in text
+    assert 'phrase = "Саша"' in text and "[web]" in text
     assert parse_config_toml(text) == cfg
     save_config_file(tmp_path / "c.toml", cfg)
     assert load_config(tmp_path / "c.toml") == cfg

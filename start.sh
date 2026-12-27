@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Запуск ассистента «Нейросаня» (macOS / Linux). Из терминала: ./start.sh
+# Запуск ассистента «Саша» (macOS / Linux). Из терминала: ./start.sh
 set -u
 cd "$(dirname "$0")"
 

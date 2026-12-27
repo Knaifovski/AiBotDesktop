@@ -60,7 +60,8 @@ async def test_auth_token_cookie_and_header(tmp_path):
             assert (await client.get("/?token=wrong")).status_code == 401
             r = await client.get("/?token=secret")
             assert r.status_code == 200
-            assert "Нейросаня" in r.text
+            assert "Саша" in r.text
+            assert "Нейросаня" not in r.text
             assert r.headers.get("cache-control") == "no-cache"
             # cookie установлена → API доступен без заголовка
             assert (await client.get("/api/state")).status_code == 200
@@ -104,7 +105,7 @@ async def test_state_payload_reflects_session(tmp_path):
                 ("assistant", "Солнечно."),
             ]
             assert data["api_key"] == {"set": False, "source": "none", "env_var": "DEEPSEEK_API_KEY"}
-            assert set(data["wake_models_missing"]) == {"neyrosanya.onnx", "sasha.onnx", "sanek.onnx"}
+            assert set(data["wake_models_missing"]) == {"sasha.onnx", "sanya.onnx", "sanek.onnx"}
             assert data["config_path"].endswith("config.toml")
             # данные для дружелюбного UI: устройство STT, тайминги ответа, горячие клавиши
             assert data["wake_engine"] == "none"
@@ -130,7 +131,7 @@ async def test_state_reports_stt_fallback_when_wake_models_missing(tmp_path):
         assert data["wake_engine"] == "stt"
         assert data["wake_engine_configured"] == "openwakeword"
         assert data["wake_stt_fallback"] is True
-        assert set(data["wake_models_missing"]) == {"neyrosanya.onnx", "sasha.onnx", "sanek.onnx"}
+        assert set(data["wake_models_missing"]) == {"sasha.onnx", "sanya.onnx", "sanek.onnx"}
 
 
 async def test_devices_endpoint_groups_inputs_and_outputs(tmp_path):
@@ -474,7 +475,7 @@ async def test_tts_test_speaks_via_player(tmp_path):
         data = r.json()
         assert data["ok"] is True and data["duration_s"] == 0.1
         assert len(h.player.enqueued) == before + 1
-        assert h.tts.texts[-1].startswith("Привет! Я Нейросаня")
+        assert h.tts.texts[-1].startswith("Привет! Я Саша")
 
         h.tts.fail_with = TtsError("boom")
         r = await client.post("/api/tts-test", json={})

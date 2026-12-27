@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Нейросаня — панель управления</title>
+  <title>Саша — панель управления</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -37,7 +37,7 @@
     <div class="brand">
       <div class="brand-orb" id="brand-orb" data-state="idle"><span class="orb-core"></span></div>
       <div class="brand-text">
-        <div class="brand-name">Нейросаня</div>
+        <div class="brand-name">Саша</div>
         <div class="brand-sub" id="brand-status">подключение…</div>
       </div>
       <button class="icon-btn theme-btn" id="theme-toggle" title="Переключить тему" aria-label="Переключить тему">
@@ -108,7 +108,7 @@
             <div class="empty">
               <div class="empty-orb"><svg class="icon"><use href="#i-chat"/></svg></div>
               <div class="empty-title">Пока тихо</div>
-              <div class="empty-sub">Скажи «Нейросаня» и задай вопрос — или нажми «Сказать». Переписка появится здесь.</div>
+              <div class="empty-sub">Скажи «Саша» и задай вопрос — или нажми «Сказать». Переписка появится здесь.</div>
             </div>
           </div>
         </div>
@@ -120,17 +120,17 @@
           </div>
           <div id="cheat-body">
             <ol class="cheat-steps">
-              <li>Скажи <b>«Нейросаня»</b> и задай вопрос — или нажми кнопку <b>«Сказать»</b>.</li>
+              <li>Скажи <b>«Саша»</b> (или «Саня», «Санек») и задай вопрос — или нажми кнопку <b>«Сказать»</b>.</li>
               <li>Дождись ответа голосом. Ассистент помнит разговор 20 минут.</li>
-              <li>Чтобы перебить — скажи <b>«Нейросаня стоп»</b> или нажми <b>«Отбой»</b>.</li>
-              <li>Сбросить контекст — скажи <b>«Нейросаня, новый разговор»</b> или нажми кнопку <b>«Новый разговор»</b>.</li>
+              <li>Чтобы перебить — скажи <b>«Саша стоп»</b> или нажми <b>«Отбой»</b>.</li>
+              <li>Сбросить контекст — скажи <b>«Саша, новый разговор»</b> или нажми кнопку <b>«Новый разговор»</b>.</li>
             </ol>
             <div class="cheat-title">Голосовые команды</div>
             <ul class="cheat-list">
-              <li><code>Нейросаня стоп</code><span>прервать ответ</span></li>
+              <li><code>Саша стоп</code><span>прервать ответ</span></li>
               <li><code>Саня стой</code><span>тоже отбой</span></li>
-              <li><code>Нейросаня, новый разговор</code><span>начать заново</span></li>
-              <li><code>Нейросаня, стоп</code><span>отменить запись команды</span></li>
+              <li><code>Саша, новый разговор</code><span>начать заново</span></li>
+              <li><code>Саша, стоп</code><span>отменить запись команды</span></li>
             </ul>
             <div class="cheat-title">Горячие клавиши</div>
             <div id="cheat-hotkeys" class="cheat-hotkeys"></div>
@@ -243,7 +243,7 @@
             <input type="range" id="tts-speed" min="0.6" max="1.6" step="0.05">
           </label>
         </div>
-        <p class="hint">Скорость меняется ресемплингом, поэтому сильно уводить её от 1.0 не стоит — меняется тембр. Модель v5_6_ru звучит естественнее и понимает вопросы/восклицания; при первом переключении веса скачаются один раз (нужен интернет, ~150 МБ). Пример фразы: «Привет! Я Нейросаня. Так звучит мой голос.»</p>
+        <p class="hint">Скорость меняется ресемплингом, поэтому сильно уводить её от 1.0 не стоит — меняется тембр. Модель v5_6_ru звучит естественнее и понимает вопросы/восклицания; при первом переключении веса скачаются один раз (нужен интернет, ~150 МБ). Пример фразы: «Привет! Я Саша. Так звучит мой голос.»</p>
         <div class="row">
           <button class="btn primary save-btn" id="btn-save-tts">Сохранить</button>
           <button class="btn" id="btn-tts-test"><svg class="icon"><use href="#i-play"/></svg> Прослушать пример</button>

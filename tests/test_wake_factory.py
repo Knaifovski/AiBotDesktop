@@ -1,4 +1,4 @@
-"""Фабрика движка активации: авто-фолбэк openwakeword → stt, алиасы кодовых слов (D-035)."""
+"""Фабрика движка активации: авто-фолбэк openwakeword → stt, алиасы кодовых слов (D-035, D-037)."""
 
 from __future__ import annotations
 
@@ -18,17 +18,17 @@ from voice_assistant.wake.factory import (
 def _cfg(tmp_path, **kw) -> WakeConfig:
     words = kw.pop(
         "words",
-        [WakeWordConfig(phrase="Нейросаня", model="neyrosanya.onnx", threshold=0.5, primary=True)],
+        [WakeWordConfig(phrase="Саша", model="sasha.onnx", threshold=0.5, primary=True)],
     )
     return WakeConfig(model_dir=str(tmp_path), words=words, **kw)
 
 
 def test_missing_models_and_effective_engine_fallback(tmp_path):
     cfg = _cfg(tmp_path, engine="openwakeword")
-    assert missing_wake_models(cfg) == ["neyrosanya.onnx"]
+    assert missing_wake_models(cfg) == ["sasha.onnx"]
     # нет ни одной модели → автоматически активация через распознавание речи
     assert effective_wake_engine(cfg) == "stt"
-    (tmp_path / "neyrosanya.onnx").write_bytes(b"x")
+    (tmp_path / "sasha.onnx").write_bytes(b"x")
     assert missing_wake_models(cfg) == []
     assert effective_wake_engine(cfg) == "openwakeword"
     assert effective_wake_engine(cfg.model_copy(update={"engine": "none"})) == "none"
@@ -40,11 +40,11 @@ def test_effective_engine_partial_models_stays_openwakeword(tmp_path):
         model_dir=str(tmp_path),
         engine="openwakeword",
         words=[
-            WakeWordConfig(phrase="Нейросаня", model="neyrosanya.onnx"),
             WakeWordConfig(phrase="Саша", model="sasha.onnx"),
+            WakeWordConfig(phrase="Саня", model="sanya.onnx"),
         ],
     )
-    (tmp_path / "neyrosanya.onnx").write_bytes(b"x")
+    (tmp_path / "sasha.onnx").write_bytes(b"x")
     assert effective_wake_engine(cfg) == "openwakeword"  # хотя бы одна модель есть — работает openWakeWord
 
 
@@ -71,13 +71,16 @@ def test_phrases_and_alias_map(tmp_path):
         model_dir=str(tmp_path),
         engine="stt",
         words=[
-            WakeWordConfig(phrase="Нейросаня", aliases=["Нера Саня", "Неросань"]),
-            WakeWordConfig(phrase="Саша"),
+            WakeWordConfig(phrase="Саша", aliases=["Саш", "Сашка"]),
+            WakeWordConfig(phrase="Саня", aliases=["Сань"]),
+            WakeWordConfig(phrase="Санек"),
         ],
     )
-    assert expand_wake_phrases(cfg) == ["Нейросаня", "Нера Саня", "Неросань", "Саша"]
+    assert expand_wake_phrases(cfg) == ["Саша", "Саш", "Сашка", "Саня", "Сань", "Санек"]
     mapping = wake_alias_map(cfg)
-    assert mapping["Нейросаня"] == "Нейросаня"
-    assert mapping["Нера Саня"] == "Нейросаня"
-    assert mapping["Неросань"] == "Нейросаня"
     assert mapping["Саша"] == "Саша"
+    assert mapping["Саш"] == "Саша"
+    assert mapping["Сашка"] == "Саша"
+    assert mapping["Саня"] == "Саня"
+    assert mapping["Сань"] == "Саня"
+    assert mapping["Санек"] == "Санек"

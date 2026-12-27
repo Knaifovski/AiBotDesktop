@@ -44,7 +44,7 @@
 | `audio/wav.py` | чтение/запись WAV 16-бит PCM |
 | `vad.py` | `SileroVad` (onnxruntime, окна 512 сэмплов), `EnergyVad`, `create_vad` с деградацией |
 | `core/recorder.py` | `CommandRecorder`: преролл, min_speech, тишина → DONE, лимит длительности, no-speech таймаут; обрезка ведущей/хвостовой тишины |
-| `core/stt_wake.py` | `SttWakeCapture` для `wake.engine = "stt"` и авто-фолбэка `openwakeword` → `stt` (FR-1.12, D-035): VAD копит пре-ролл, собирает окно фразы (тишина `stt_silence_ms` / максимум `stt_max_window_s`), отбрасывает слишком короткий шум, логирует окно на DEBUG; контроллер распознаёт окно через `transcribe()` и ищет кодовое слово `wake_word_match` (согласный скелет + нечёткое сравнение, алиасы `wake.words[].aliases`) |
+| `core/stt_wake.py` | `SttWakeCapture` для `wake.engine = "stt"` и авто-фолбэка `openwakeword` → `stt` (FR-1.12, D-035): VAD копит пре-ролл, собирает окно фразы (тишина `stt_silence_ms` / максимум `stt_max_window_s`), отбрасывает слишком короткий шум, логирует окно на DEBUG; контроллер распознаёт окно через `transcribe()` и ищет кодовое слово `wake_word_match` (нечёткое сравнение; согласный скелет — только при ≥4 согласных, D-037; алиасы `wake.words[].aliases`) |
 | `core/state.py` | `State` (idle/listening/processing/speaking/aborting/muted), русские подписи, `StateTracker` с логом и слушателями |
 | `core/controller.py` | FSM и оркестрация: обработка кадров, отбой, запись, STT/LLM/TTS-конвейер, историей через `SessionManager`, латентность, UI-события, hot-reload |
 | `wake/base.py` | `WakeHit`, `WakeEngine` (протокол), `NullWakeEngine` |

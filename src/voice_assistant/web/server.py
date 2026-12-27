@@ -55,14 +55,14 @@ _STATIC_FILES = {
 }
 _TOKEN_COOKIE = "va_token"
 _TOKEN_MAX_AGE = 365 * 24 * 3600
-_TEST_PHRASE = "Привет! Я Нейросаня. Проверка связи."
-_TTS_TEST_PHRASE = "Привет! Я Нейросаня. Так звучит мой голос."
+_TEST_PHRASE = "Привет! Я Саша. Проверка связи."
+_TTS_TEST_PHRASE = "Привет! Я Саша. Так звучит мой голос."
 _LLM_TEST_PROMPT = "Ответь одним коротким предложением: ты на связи?"
 _BUSY_STATES = (State.LISTENING, State.PROCESSING, State.SPEAKING)
 
 _UNAUTHORIZED_HTML = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Нейросаня — доступ ограничен</title>
+<title>Саша — доступ ограничен</title>
 <style>body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f172a;color:#e2e8f0;
 display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px}
 .card{max-width:520px;background:#1e293b;border-radius:16px;padding:28px 32px;line-height:1.55}
